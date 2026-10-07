@@ -227,6 +227,10 @@ channelMap.put(&apos;srcPayload&apos;, msg[&apos;payload&apos;].toString());</sc
 // is ever seeded again. The fix: MssqlJdbcParamsTest seeds its OWN src_records row,
 // directly via JDBC, immediately before polling -- mirroring SftpParamsTest.seedAll()'s
 // seed-right-before-poll convention (never at deploy time). This deployScript is DDL-only.
+// IRT-2555: register the SQL Server JDBC driver explicitly before getConnection. Otherwise
+// it is registered only if a JDBC connector channel happened to deploy first, so the harness's
+// parallel deploy step made this fail intermittently with "No suitable driver found".
+java.lang.Class.forName('com.microsoft.sqlserver.jdbc.SQLServerDriver');
 var conn = java.sql.DriverManager.getConnection('jdbc:sqlserver://${MSSQL_HOST}:${MSSQL_PORT};databaseName=${MSSQL_DB};encrypt=true;trustServerCertificate=true', '${MSSQL_USER}', '${MSSQL_PASSWORD}');
 try {
 	var stmt = conn.createStatement();
