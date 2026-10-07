@@ -8,6 +8,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.security.SecureRandom;
 
 import org.apache.commons.codec.binary.Base64;
@@ -24,6 +26,14 @@ import org.junit.Test;
  * <p>
  * This class lives in com.mirth.commons.encryption (not the .test subpackage) so it can reach the
  * package-private Digester(SecureRandom) constructor.
+ * <p>
+ * IRT-2628 review finding WR-01 found that the shared static digester initializes lazily and that
+ * digest() reads initialized and saltGenerator without holding the initialize() lock. Both fields
+ * are therefore volatile and initialize() assigns the generator before it sets the flag; the two
+ * publication tests pin those two facts structurally. There is deliberately no multi-threaded race
+ * test. The load reordering it would have to catch does not occur on x86 and is rare on aarch64,
+ * so such a test passes with the bug present, the same lesson CLAUDE.md records for
+ * JaxWsSaajSeamTest. A stress harness such as jcstress is not a dependency of this repo.
  */
 public class DigesterRngSeamTest {
 
@@ -53,6 +63,24 @@ public class DigesterRngSeamTest {
 
         int getCalls() {
             return calls;
+        }
+    }
+
+    /**
+     * Records the generator visible at the moment the initialized flag is published. Its name must
+     * not end in Test, because ant batchtest collects nested Test classes.
+     */
+    private static final class PublishOrderDigester extends Digester {
+        private int publishCalls = 0;
+        private SecureRandom generatorAtPublish;
+
+        @Override
+        protected void setInitialized(boolean initialized) {
+            if (initialized) {
+                publishCalls++;
+                generatorAtPublish = getSaltGenerator();
+            }
+            super.setInitialized(initialized);
         }
     }
 
@@ -120,5 +148,25 @@ public class DigesterRngSeamTest {
         assertNotEquals(first, second);
         assertTrue(digester.matches("same-Pa55", first));
         assertTrue(digester.matches("same-Pa55", second));
+    }
+
+    @Test
+    public void saltGeneratorPublicationFieldsAreVolatile_LogicOnly() throws Exception {
+        for (String name : new String[] { "initialized", "saltGenerator" }) {
+            Field field = Digester.class.getDeclaredField(name);
+            assertTrue("Digester." + name + " must be volatile: digest() reads it without the initialize() lock (30-REVIEW WR-01)", Modifier.isVolatile(field.getModifiers()));
+        }
+    }
+
+    @Test
+    public void initializeAssignsSaltGeneratorBeforePublishingInitialized_LogicOnly() throws Exception {
+        PublishOrderDigester digester = new PublishOrderDigester();
+        productionShaped(digester);
+
+        digester.digest(PASSWORD);
+
+        assertEquals("initialize() must publish through setInitialized(true)", 1, digester.publishCalls);
+        assertNotNull("the generator must be assigned before the flag is published (30-REVIEW WR-01)", digester.generatorAtPublish);
+        assertSame(digester.generatorAtPublish, digester.getSaltGenerator());
     }
 }
