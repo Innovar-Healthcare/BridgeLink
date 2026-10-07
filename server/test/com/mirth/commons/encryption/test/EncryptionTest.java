@@ -17,6 +17,10 @@ import com.mirth.commons.encryption.KeyEncryptor;
 import com.mirth.commons.encryption.PBEEncryptor;
 
 public class EncryptionTest {
+    // Produced by the pre-swap PBEEncryptor (BC provider, PBEWithMD5AndDES, password "password",
+    // 5000 iterations, 8-byte salt) before IRT-2628 changed the salt RNG. Must never be regenerated.
+    private static final String PBE_CIPHERTEXT_HELLO_WORLD_PRE_RNG_SWAP = "gkiubeFlSItrmA1DRaSekW4QHt1h/fRB";
+
     private String message1 = "Hello world!";
     private String message2 = "Goodbye cruel world!";
 
@@ -57,6 +61,30 @@ public class EncryptionTest {
         String encrypted = encryptor.encrypt(message1);
         Assert.assertEquals(message1, encryptor.decrypt(encrypted));
         Assert.assertNotSame(message2, encryptor.decrypt(encrypted));
+    }
+
+    @Test
+    public void pbeCiphertextWrittenBeforeRngSwapStillDecrypts_LogicOnly() throws Exception {
+        PBEEncryptor encryptor = new PBEEncryptor();
+        encryptor.setProvider(new BouncyCastleProvider());
+        encryptor.setAlgorithm("PBEWithMD5AndDES");
+        encryptor.setPassword("password");
+
+        Assert.assertEquals(message1, encryptor.decrypt(PBE_CIPHERTEXT_HELLO_WORLD_PRE_RNG_SWAP));
+    }
+
+    @Test
+    public void pbeSaltGeneratorIsTheJvmDefaultSecureRandom_LogicOnly() throws Exception {
+        PBEEncryptor encryptor = new PBEEncryptor();
+        encryptor.setProvider(new BouncyCastleProvider());
+        encryptor.setAlgorithm("PBEWithMD5AndDES");
+        encryptor.setPassword("password");
+
+        encryptor.initialize();
+
+        Assert.assertNotNull(encryptor.getSaltGenerator());
+        Assert.assertEquals(new SecureRandom().getAlgorithm(), encryptor.getSaltGenerator().getAlgorithm());
+        Assert.assertEquals(message1, encryptor.decrypt(encryptor.encrypt(message1)));
     }
 
     @Test
