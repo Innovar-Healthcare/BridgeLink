@@ -48,8 +48,10 @@ public class Digester {
     public Digester() {}
 
     /**
-     * Test seam for IRT-2628 (D-10): injects the salt generator. Package-private on purpose so
-     * production code cannot pin a generator; production always uses the no-arg constructor.
+     * Test seam for IRT-2628 (D-10): injects the salt generator at construction. The public
+     * {@link #setSaltGenerator(SecureRandom)} also works as a seam, because initialize() keeps a
+     * generator that is already set; production uses the no-arg constructor and lets initialize()
+     * create the default {@code new SecureRandom()}.
      */
     Digester(SecureRandom saltGenerator) {
         this.saltGenerator = Objects.requireNonNull(saltGenerator, "saltGenerator");
@@ -183,7 +185,7 @@ public class Digester {
         this.initialized = initialized;
     }
 
-    public void initialize() throws EncryptionException {
+    public synchronized void initialize() throws EncryptionException {
         if (!isInitialized()) {
             if (saltGenerator == null) {
                 saltGenerator = new SecureRandom();
