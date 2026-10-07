@@ -27,9 +27,15 @@ public class Digester {
     private String algorithm = "PBKDF2WithHmacSHA256";
     private Provider provider;
     private Output format = Output.BASE64;
-    private boolean initialized = false;
 
-    private SecureRandom saltGenerator;
+    // IRT-2628, 30-REVIEW WR-01: digest() reads initialized and saltGenerator without the
+    // initialize() lock, so both are volatile and that reader sees the writes. initialize() must
+    // assign saltGenerator before it calls setInitialized(true), because the volatile write of the
+    // flag is what publishes the generator. A thread that saw the flag first could otherwise read
+    // a null generator even with both fields volatile.
+    private volatile boolean initialized = false;
+
+    private volatile SecureRandom saltGenerator;
     private int saltSizeBytes = DEFAULT_SALT_SIZE;
     private int iterations = DEFAULT_ITERATIONS;
     private boolean usePBE = true;
@@ -191,6 +197,7 @@ public class Digester {
                 saltGenerator = new SecureRandom();
             }
 
+            // Must stay the last write in this block (see the comment on the fields).
             setInitialized(true);
         }
     }
