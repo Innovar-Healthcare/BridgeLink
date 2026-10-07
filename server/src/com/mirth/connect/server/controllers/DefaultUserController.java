@@ -47,6 +47,7 @@ public class DefaultUserController extends UserController {
     public static final String VACUUM_LOCK_PREFERENCES_STATEMENT_ID = "User.vacuumPersonPreferencesTable";
     private static final String INCORRECT_CREDENTIALS_MESSAGE = "Incorrect username or password.";
     private static final String PASSWORD_NOT_HASHED_MESSAGE = "The new password could not be hashed. The existing password is unchanged.";
+    private static final String PASSWORD_NOT_STORED_MESSAGE = "The new password could not be saved. The existing password is unchanged.";
     private Logger logger = LogManager.getLogger(this.getClass());
     private ExtensionController extensionController = null;
 
@@ -185,26 +186,47 @@ public class DefaultUserController extends UserController {
 
             Calendar pruneDate = PasswordRequirementsChecker.getInstance().getLastExpirationDate(passwordRequirements);
 
-            // If a null prune date is returned, do not prune
-            if (pruneDate != null) {
-                Map<String, Object> userDateMap = new HashMap<String, Object>();
-                userDateMap.put("id", userId);
-                userDateMap.put("pruneDate", pruneDate);
-
-                try {
-                    SqlConfig.getInstance().getSqlSessionManager().delete("User.prunePasswords", userDateMap);
-                } catch (Exception e) {
-                    // Don't abort changing the password if pruning fails.
-                    logger.error("There was an error pruning passwords for user id: " + userId, e);
-                }
-            }
-
             Map<String, Object> userPasswordMap = new HashMap<String, Object>();
             userPasswordMap.put("id", userId);
             userPasswordMap.put("password", hashedPassword);
             userPasswordMap.put("passwordDate", Calendar.getInstance());
-            SqlConfig.getInstance().getSqlSessionManager().insert("User.updateUserPassword", userPasswordMap);
-            SqlConfig.getInstance().getSqlSessionManager().update("User.clearGracePeriod", userId);
+
+            /*
+             * Prune, insert and clear the grace period in one transaction, so that a failure at
+             * any step leaves the existing password stored and usable. The prune runs before the
+             * insert: pruning afterwards could delete the new row on databases whose timestamps
+             * have no fractional seconds. A failed prune fails the change instead of being
+             * ignored. See IRT-2628.
+             */
+            SqlSession session = null;
+            try {
+                session = SqlConfig.getInstance().getSqlSessionManager().openSession(false);
+
+                // If a null prune date is returned, do not prune
+                if (pruneDate != null) {
+                    Map<String, Object> userDateMap = new HashMap<String, Object>();
+                    userDateMap.put("id", userId);
+                    userDateMap.put("pruneDate", pruneDate);
+                    session.delete("User.prunePasswords", userDateMap);
+                }
+
+                session.insert("User.updateUserPassword", userPasswordMap);
+                session.update("User.clearGracePeriod", userId);
+                session.commit();
+            } catch (Exception e) {
+                if (session != null) {
+                    try {
+                        session.rollback(true);
+                    } catch (Exception rollbackException) {
+                        e.addSuppressed(rollbackException);
+                    }
+                }
+                throw new ControllerException(PASSWORD_NOT_STORED_MESSAGE, e);
+            } finally {
+                if (session != null) {
+                    session.close();
+                }
+            }
 
             return null;
         } catch (PersistenceException e) {

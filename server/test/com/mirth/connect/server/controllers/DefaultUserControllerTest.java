@@ -19,10 +19,13 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -45,6 +48,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -56,16 +60,19 @@ import com.mirth.connect.donkey.server.DonkeyConnectionPools;
 import com.mirth.connect.model.DatabaseSettings;
 import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
+import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.apache.ibatis.type.JdbcType;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.After;
 import org.mockito.MockedStatic;
+import org.mockito.InOrder;
 
 import com.mirth.commons.encryption.Digester;
 import com.mirth.commons.encryption.EncryptionException;
@@ -1622,6 +1629,138 @@ public class DefaultUserControllerTest {
             assertEquals(countBefore, passwordRowCount(ADMIN_ID));
             assertEquals(storedBefore, storedPassword(ADMIN_ID));
             // The seed hash written before this phase still verifies
+            assertEquals(LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, SEED_PASSWORD, SERVER_URL).getStatus());
+        }
+    }
+
+    /**
+     * Wraps the real manager in a spy whose openSession(false) hands out a spy of a real session,
+     * so real SQL still runs against Derby unless the stubber overrides a call. Every session
+     * handed out is recorded in opened.
+     */
+    private SqlSessionManager spyTransactions(SqlSessionManager real, List<SqlSession> opened, Consumer<SqlSession> stubber) {
+        SqlSessionManager managerSpy = spy(real);
+        doAnswer(invocation -> {
+            SqlSession session = spy(real.openSession(false));
+            stubber.accept(session);
+            opened.add(session);
+            return session;
+        }).when(managerSpy).openSession(false);
+        return managerSpy;
+    }
+
+    @Test
+    public void passwordChangeWritesInOneCommittedTransaction_LogicOnly() throws Exception {
+        SqlSessionManager real = createPasswordTestDatabase();
+        List<SqlSession> opened = new ArrayList<SqlSession>();
+        SqlSessionManager managerSpy = spyTransactions(real, opened, session -> {
+        });
+        Digester digester = spy(productionDigester());
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, managerSpy, digester);
+
+            assertNull(controller.checkOrUpdateUserPassword(ADMIN_ID, NEW_PASSWORD));
+
+            assertEquals("the change opens exactly one transaction", 1, opened.size());
+            SqlSession session = opened.get(0);
+
+            // The digest is computed before the transaction opens
+            InOrder managerOrder = inOrder(digester, managerSpy);
+            managerOrder.verify(digester).digest(anyString());
+            managerOrder.verify(managerSpy).openSession(false);
+
+            // Prune, then insert, then clear the grace period, then one commit
+            InOrder sessionOrder = inOrder(session);
+            sessionOrder.verify(session).delete(eq("User.prunePasswords"), any());
+            sessionOrder.verify(session).insert(eq("User.updateUserPassword"), any());
+            sessionOrder.verify(session).update(eq("User.clearGracePeriod"), any());
+            sessionOrder.verify(session).commit();
+            verify(session, times(1)).commit();
+            verify(session, never()).rollback(anyBoolean());
+            verify(session).close();
+
+            // No password write bypassed the transaction
+            verify(managerSpy, never()).delete(anyString(), any());
+            verify(managerSpy, never()).insert(anyString(), any());
+            verify(managerSpy, never()).update(anyString(), any());
+
+            assertEquals(1, passwordRowCount(ADMIN_ID));
+            assertTrue(productionDigester().matches(NEW_PASSWORD, storedPassword(ADMIN_ID)));
+        }
+    }
+
+    @Test
+    public void insertFailureAfterPruneRollsBack_LogicOnly() throws Exception {
+        SqlSessionManager real = createPasswordTestDatabase();
+        List<SqlSession> opened = new ArrayList<SqlSession>();
+        SqlSessionManager managerSpy = spyTransactions(real, opened, session -> {
+        });
+        // A value past the VARCHAR(255) column makes the real insert fail after the prune has run
+        Digester digester = spy(productionDigester());
+        doReturn(StringUtils.repeat('x', 300)).when(digester).digest(anyString());
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, managerSpy, digester);
+            int countBefore = passwordRowCount(ADMIN_ID);
+            String storedBefore = storedPassword(ADMIN_ID);
+
+            try {
+                controller.checkOrUpdateUserPassword(ADMIN_ID, NEW_PASSWORD);
+                fail("a failed insert must fail the change");
+            } catch (ControllerException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("existing password is unchanged"));
+                assertFalse("the message must not echo the attempted password", e.getMessage().contains(NEW_PASSWORD));
+                assertNotNull("the database failure is the cause", e.getCause());
+            }
+
+            assertEquals(1, opened.size());
+            SqlSession session = opened.get(0);
+            InOrder sessionOrder = inOrder(session);
+            sessionOrder.verify(session).delete(eq("User.prunePasswords"), any());
+            sessionOrder.verify(session).insert(eq("User.updateUserPassword"), any());
+            verify(session).rollback(true);
+            verify(session, never()).commit();
+            verify(session).close();
+
+            // The prune ran inside the transaction and was rolled back with it
+            assertEquals(countBefore, passwordRowCount(ADMIN_ID));
+            assertEquals(storedBefore, storedPassword(ADMIN_ID));
+            assertEquals(LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, SEED_PASSWORD, SERVER_URL).getStatus());
+        }
+    }
+
+    @Test
+    public void pruneFailureFailsChangeAndKeepsOldPassword_LogicOnly() throws Exception {
+        SqlSessionManager real = createPasswordTestDatabase();
+        List<SqlSession> opened = new ArrayList<SqlSession>();
+        SqlSessionManager managerSpy = spyTransactions(real, opened, session -> doThrow(new PersistenceException("simulated prune failure")).when(session).delete(eq("User.prunePasswords"), any()));
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, managerSpy, productionDigester());
+            int countBefore = passwordRowCount(ADMIN_ID);
+            String storedBefore = storedPassword(ADMIN_ID);
+
+            try {
+                controller.checkOrUpdateUserPassword(ADMIN_ID, NEW_PASSWORD);
+                fail("a failed prune must fail the change, not be ignored");
+            } catch (ControllerException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("existing password is unchanged"));
+                Throwable cause = e;
+                while (cause != null && !(cause instanceof PersistenceException)) {
+                    cause = cause.getCause();
+                }
+                assertNotNull("the prune failure is in the cause chain", cause);
+            }
+
+            assertEquals(1, opened.size());
+            SqlSession session = opened.get(0);
+            verify(session, never()).insert(anyString(), any());
+            verify(session, never()).commit();
+            verify(session).rollback(true);
+
+            assertEquals(countBefore, passwordRowCount(ADMIN_ID));
+            assertEquals(storedBefore, storedPassword(ADMIN_ID));
             assertEquals(LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, SEED_PASSWORD, SERVER_URL).getStatus());
         }
     }
