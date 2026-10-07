@@ -24,6 +24,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.mirth.commons.encryption.Digester;
+import com.mirth.commons.encryption.EncryptionException;
 import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.model.Credentials;
 import com.mirth.connect.model.ExtendedLoginStatus;
@@ -45,6 +46,7 @@ public class DefaultUserController extends UserController {
     public static final String VACUUM_LOCK_PERSON_STATEMENT_ID = "User.vacuumPersonTable";
     public static final String VACUUM_LOCK_PREFERENCES_STATEMENT_ID = "User.vacuumPersonPreferencesTable";
     private static final String INCORRECT_CREDENTIALS_MESSAGE = "Incorrect username or password.";
+    private static final String PASSWORD_NOT_HASHED_MESSAGE = "The new password could not be hashed. The existing password is unchanged.";
     private Logger logger = LogManager.getLogger(this.getClass());
     private ExtensionController extensionController = null;
 
@@ -169,6 +171,18 @@ public class DefaultUserController extends UserController {
 
             logger.debug("updating password for user id: " + userId);
 
+            /*
+             * Compute the new hash before anything is written. If hashing fails (for example the
+             * JVM cannot supply a salt generator), nothing has been pruned and the existing
+             * password is still stored. See IRT-2628.
+             */
+            String hashedPassword;
+            try {
+                hashedPassword = digester.digest(plainPassword);
+            } catch (EncryptionException e) {
+                throw new ControllerException(PASSWORD_NOT_HASHED_MESSAGE, e);
+            }
+
             Calendar pruneDate = PasswordRequirementsChecker.getInstance().getLastExpirationDate(passwordRequirements);
 
             // If a null prune date is returned, do not prune
@@ -187,7 +201,7 @@ public class DefaultUserController extends UserController {
 
             Map<String, Object> userPasswordMap = new HashMap<String, Object>();
             userPasswordMap.put("id", userId);
-            userPasswordMap.put("password", digester.digest(plainPassword));
+            userPasswordMap.put("password", hashedPassword);
             userPasswordMap.put("passwordDate", Calendar.getInstance());
             SqlConfig.getInstance().getSqlSessionManager().insert("User.updateUserPassword", userPasswordMap);
             SqlConfig.getInstance().getSqlSessionManager().update("User.clearGracePeriod", userId);
