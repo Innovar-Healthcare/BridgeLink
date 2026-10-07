@@ -3,11 +3,11 @@ package com.mirth.commons.encryption;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.Provider;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
 import java.util.Arrays;
+import java.util.Objects;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -44,6 +44,16 @@ public class Digester {
 
     // Typically shouldn't need to be changed
     private Charset charset = Charset.forName(System.getProperty("mirth.digester.charset", StandardCharsets.UTF_8.name()));
+
+    public Digester() {}
+
+    /**
+     * Test seam for IRT-2628 (D-10): injects the salt generator. Package-private on purpose so
+     * production code cannot pin a generator; production always uses the no-arg constructor.
+     */
+    Digester(SecureRandom saltGenerator) {
+        this.saltGenerator = Objects.requireNonNull(saltGenerator, "saltGenerator");
+    }
 
     public String getAlgorithm() {
         return algorithm;
@@ -175,10 +185,8 @@ public class Digester {
 
     public void initialize() throws EncryptionException {
         if (!isInitialized()) {
-            try {
-                saltGenerator = SecureRandom.getInstance("SHA1PRNG");
-            } catch (NoSuchAlgorithmException e) {
-                throw new EncryptionException(e);
+            if (saltGenerator == null) {
+                saltGenerator = new SecureRandom();
             }
 
             setInitialized(true);
@@ -195,7 +203,8 @@ public class Digester {
                 initialize();
             }
 
-            byte[] salt = saltGenerator.generateSeed(saltSizeBytes);
+            byte[] salt = new byte[saltSizeBytes];
+            saltGenerator.nextBytes(salt);
             byte[] digest = digest(message, salt);
 
             if (format == Output.HEXADECIMAL) {
