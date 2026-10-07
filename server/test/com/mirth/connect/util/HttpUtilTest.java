@@ -11,6 +11,7 @@ package com.mirth.connect.util;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.OutputStream;
@@ -30,6 +31,7 @@ import java.util.UUID;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.http.ssl.SSLContexts;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.Extension;
@@ -127,6 +129,23 @@ public class HttpUtilTest {
             HttpUtil.doExecuteGetRequest("https://www." + UUID.randomUUID().toString() + UUID.randomUUID().toString() + ".com", 30000, true, MirthSSLUtil.DEFAULT_HTTPS_CLIENT_PROTOCOLS, MirthSSLUtil.DEFAULT_HTTPS_CIPHER_SUITES, fixtureTrustContext);
             fail("Exception should have been thrown");
         } catch (Exception e) {
+        }
+    }
+
+    /**
+     * IRT-2713: proves the success case passes because the test explicitly trusts the fixture
+     * certificate, not because some layer accepts any certificate. The JDK default trust store
+     * cannot contain a per-run self-signed certificate, so the request must fail, and the failure
+     * must be a TLS one. Without the cause-chain check, connection refused or a timeout would pass
+     * as a trust rejection.
+     */
+    @Test
+    public void testExecuteGetRequestRejectsUntrustedCertificate() throws Exception {
+        try {
+            HttpUtil.doExecuteGetRequest(fixtureUrl, 30000, true, MirthSSLUtil.DEFAULT_HTTPS_CLIENT_PROTOCOLS, MirthSSLUtil.DEFAULT_HTTPS_CIPHER_SUITES, SSLContexts.createDefault());
+            fail("expected the untrusted fixture certificate to be rejected");
+        } catch (Exception e) {
+            assertTrue("expected an SSLException in the cause chain but got " + e.toString(), ExceptionUtils.indexOfType(e, javax.net.ssl.SSLException.class) >= 0);
         }
     }
 
