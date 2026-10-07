@@ -353,7 +353,18 @@ public class DefaultUserController extends UserController {
                 if (credentials != null) {
                     if (Pre22PasswordChecker.isPre22Hash(credentials.getPassword())) {
                         if (Pre22PasswordChecker.checkPassword(plainPassword, credentials.getPassword())) {
-                            checkOrUpdateUserPassword(validUser.getId(), plainPassword);
+                            /*
+                             * The pre-2.2 credential has been verified. Re-hashing it is an
+                             * upgrade, not a condition of login, so a failure here must not lock
+                             * the user out: the pre-2.2 credential stays stored and the re-hash is
+                             * retried at the next login. The log line carries the user id only.
+                             * See IRT-2628.
+                             */
+                            try {
+                                checkOrUpdateUserPassword(validUser.getId(), plainPassword);
+                            } catch (ControllerException | RuntimeException e) {
+                                logger.error("Could not re-hash the pre-2.2 password for user id " + validUser.getId() + ". The login proceeds and the re-hash is retried at the next login.", e);
+                            }
                             authorized = true;
                         }
                     } else {

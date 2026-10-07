@@ -41,6 +41,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -60,7 +61,10 @@ import com.mirth.connect.donkey.server.DonkeyConnectionPools;
 import com.mirth.connect.model.DatabaseSettings;
 import org.apache.ibatis.exceptions.PersistenceException;
 import org.apache.commons.io.FileUtils;
+import org.apache.commons.codec.binary.Base64;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.io.Resources;
@@ -77,6 +81,7 @@ import org.mockito.InOrder;
 import com.mirth.commons.encryption.Digester;
 import com.mirth.commons.encryption.EncryptionException;
 import com.mirth.connect.server.sqlmap.extensions.CalendarTypeHandler;
+import com.mirth.connect.server.util.Pre22PasswordChecker;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionManager;
 import org.junit.Before;
@@ -1762,6 +1767,85 @@ public class DefaultUserControllerTest {
             assertEquals(countBefore, passwordRowCount(ADMIN_ID));
             assertEquals(storedBefore, storedPassword(ADMIN_ID));
             assertEquals(LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, SEED_PASSWORD, SERVER_URL).getStatus());
+        }
+    }
+
+    private static final String PRE22_PASSWORD = "Pre22-Passw0rd";
+    private static final byte[] PRE22_SALT = { 1, 2, 3, 4, 5, 6, 7, 8 };
+
+    /** Mirrors Pre22PasswordChecker: SALT_ + Base64(8-byte salt, 12 chars) + Base64(sha1(salt + password)). */
+    private static String pre22Hash(String plain, byte[] salt8) {
+        return "SALT_" + Base64.encodeBase64String(salt8) + Base64.encodeBase64String(DigestUtils.sha1(ArrayUtils.addAll(salt8, plain.getBytes())));
+    }
+
+    private void replaceStoredPassword(int personId, String value) throws Exception {
+        try (Connection connection = DriverManager.getConnection(passwordDbUrl()); PreparedStatement statement = connection.prepareStatement("UPDATE PERSON_PASSWORD SET PASSWORD = ? WHERE PERSON_ID = ?")) {
+            statement.setString(1, value);
+            statement.setInt(2, personId);
+            assertEquals(1, statement.executeUpdate());
+        }
+    }
+
+    /** Seeds person 1 with a pre-2.2 credential and proves the fixture is a valid one, so a test cannot pass vacuously. */
+    private String seedPre22Credential() throws Exception {
+        replaceStoredPassword(ADMIN_ID, pre22Hash(PRE22_PASSWORD, PRE22_SALT));
+        String stored = storedPassword(ADMIN_ID);
+        assertTrue(Pre22PasswordChecker.isPre22Hash(stored));
+        assertTrue(Pre22PasswordChecker.checkPassword(PRE22_PASSWORD, stored));
+        return stored;
+    }
+
+    @Test
+    public void failedPre22RehashStillAuthorizesLogin_LogicOnly() throws Exception {
+        SqlSessionManager manager = createPasswordTestDatabase();
+        String pre22 = seedPre22Credential();
+        Digester digester = spy(productionDigester());
+        doThrow(new EncryptionException("simulated: salt generator unavailable")).when(digester).digest(anyString());
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, manager, digester);
+
+            assertEquals("a verified pre-2.2 user must not be locked out by a failed re-hash", LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, PRE22_PASSWORD, SERVER_URL).getStatus());
+
+            verify(digester).digest(anyString());
+            assertEquals(1, passwordRowCount(ADMIN_ID));
+            assertEquals("nothing was written, the pre-2.2 credential is still stored", pre22, storedPassword(ADMIN_ID));
+        }
+    }
+
+    @Test
+    public void failedPre22RehashDoesNotAuthorizeWrongPassword_LogicOnly() throws Exception {
+        SqlSessionManager manager = createPasswordTestDatabase();
+        String pre22 = seedPre22Credential();
+        Digester digester = spy(productionDigester());
+        doThrow(new EncryptionException("simulated: salt generator unavailable")).when(digester).digest(anyString());
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, manager, digester);
+
+            assertEquals("the tolerance applies only after the pre-2.2 check passed", LoginStatus.Status.FAIL, controller.authorizeUser(ADMIN_USERNAME, "Wrong-Passw0rd", SERVER_URL).getStatus());
+
+            verify(digester, never()).digest(anyString());
+            assertEquals(1, passwordRowCount(ADMIN_ID));
+            assertEquals(pre22, storedPassword(ADMIN_ID));
+        }
+    }
+
+    @Test
+    public void successfulPre22RehashReplacesStoredHash_LogicOnly() throws Exception {
+        SqlSessionManager manager = createPasswordTestDatabase();
+        seedPre22Credential();
+
+        try (var factory = mockStatic(ControllerFactory.class); var lock = mockStatic(StatementLock.class); var sqlConfig = mockStatic(SqlConfig.class)) {
+            DefaultUserController controller = wirePasswordChangeController(factory, lock, sqlConfig, manager, productionDigester());
+
+            assertEquals(LoginStatus.Status.SUCCESS, controller.authorizeUser(ADMIN_USERNAME, PRE22_PASSWORD, SERVER_URL).getStatus());
+
+            // The re-hash went through the transactional path under authorizeUser's read lock
+            assertEquals(1, passwordRowCount(ADMIN_ID));
+            String stored = storedPassword(ADMIN_ID);
+            assertFalse("the stored hash is no longer a pre-2.2 hash", Pre22PasswordChecker.isPre22Hash(stored));
+            assertTrue(productionDigester().matches(PRE22_PASSWORD, stored));
         }
     }
 }
