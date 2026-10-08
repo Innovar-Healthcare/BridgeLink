@@ -3,6 +3,7 @@ package com.mirth.commons.encryption.test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.reflect.Modifier;
 import java.security.Provider;
 
 import org.apache.commons.lang3.StringUtils;
@@ -260,6 +261,20 @@ public class DigesterTest {
         digester2.setFallbackKeySizeBits(digester1.getKeySizeBits());
 
         assertTrue(digester2.matches(input1, digest1));
+    }
+
+    /*
+     * IRT-2695: getFallback() builds the fallback digester lazily, and concurrent logins read it.
+     * It must be configured before it is published, and the field must be volatile so a reader on a
+     * weak memory model (aarch64) sees the configured state. This test pins only the volatile half.
+     * The configure-before-publish ordering is guarded by the comment in getFallback(): reverting to
+     * assigning the field first and configuring it afterwards would keep this test green. A stress
+     * test is not used: the old code rejected a correct legacy password only 2 times in 160,000
+     * concurrent logins on arm64.
+     */
+    @Test
+    public void testFallbackDigesterFieldIsVolatile() throws Exception {
+        assertTrue(Modifier.isVolatile(Digester.class.getDeclaredField("fallbackDigester").getModifiers()));
     }
 
     private Digester createDigester(Provider provider, String algorithm, int iterations) {
