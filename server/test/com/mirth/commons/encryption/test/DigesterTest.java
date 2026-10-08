@@ -20,6 +20,23 @@ public class DigesterTest {
     private static final String HASH_ARGON2D_ADMIN = "IyCkfAXvfcvhoI4lMKlQsShWJg/0197QzsTMMPgID4OIcAL95xlDxA==";
     private static final String HASH_ARGON2I_ADMIN = "IHRJ8lHxVv8whJMxFfWLMdpE2gx/0bwDV+oKGS9LquBnl2DFJgM0rA==";
 
+    /**
+     * Every hash literal committed before IRT-2628 changed the salt RNG must still verify under
+     * its original configuration. HASH_PBKDF2_ADMIN is also the admin seed hash shipped in
+     * the server/dbconf database scripts, so it is the hash every fresh install starts with.
+     * Logic-only: this runs on the suite's JVM and is not FIPS-JVM proof (Phase 33).
+     */
+    @Test
+    public void hashesWrittenBeforeRngSwapStillVerify_LogicOnly() throws Exception {
+        Provider bc = new org.bouncycastle.jce.provider.BouncyCastleProvider();
+
+        assertTrue("HASH_SHA256_ADMIN", createDigester(bc, "SHA256", 1000).matches("admin", HASH_SHA256_ADMIN));
+        assertTrue("HASH_PBKDF2_ADMIN", createDigester(bc, "PBKDF2WithHmacSHA256", 600000, true, 256).matches("admin", HASH_PBKDF2_ADMIN));
+        assertTrue("HASH_ARGON2ID_ADMIN", createDigester(bc, "Argon2", 3).matches("admin", HASH_ARGON2ID_ADMIN));
+        assertTrue("HASH_ARGON2D_ADMIN", createDigester(bc, "Argon2d", 4).matches("admin", HASH_ARGON2D_ADMIN));
+        assertTrue("HASH_ARGON2I_ADMIN", createDigester(bc, "Argon2i", 5).matches("admin", HASH_ARGON2I_ADMIN));
+    }
+
     @Test
     public void testSHA256() throws Exception {
         Digester digester = createDigester(new org.bouncycastle.jce.provider.BouncyCastleProvider(), "SHA256", 1000);

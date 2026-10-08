@@ -80,7 +80,7 @@ public class PBEEncryptor extends Encryptor {
                 PBEKeySpec pbeKeySpec = new PBEKeySpec(password.toCharArray());
                 SecretKeyFactory factory = SecretKeyFactory.getInstance(getAlgorithm(), getProvider());
                 key = factory.generateSecret(pbeKeySpec);
-                saltGenerator = SecureRandom.getInstance("SHA1PRNG");
+                saltGenerator = new SecureRandom();
             } catch (Exception e) {
                 throw new EncryptionException(e);
             }
@@ -119,7 +119,8 @@ public class PBEEncryptor extends Encryptor {
     }
 
     private byte[] doEncrypt(final byte[] message) throws Exception {
-        byte[] salt = saltGenerator.generateSeed(saltSizeBytes);
+        byte[] salt = new byte[saltSizeBytes];
+        saltGenerator.nextBytes(salt);
         PBEParameterSpec parameterSpec = new PBEParameterSpec(salt, iterations);
         Cipher cipher = Cipher.getInstance(getAlgorithm(), getProvider());
         cipher.init(Cipher.ENCRYPT_MODE, key, parameterSpec);
