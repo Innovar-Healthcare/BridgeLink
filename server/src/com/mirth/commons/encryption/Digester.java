@@ -40,7 +40,8 @@ public class Digester {
     private int fallbackIterations = 1000;
     private boolean fallbackUsePBE = false;
     private int fallbackKeySizeBits = 256;
-    private Digester fallbackDigester;
+    // volatile: built lazily by getFallback() and read by concurrent logins (IRT-2695)
+    private volatile Digester fallbackDigester;
 
     // Typically shouldn't need to be changed
     private Charset charset = Charset.forName(System.getProperty("mirth.digester.charset", StandardCharsets.UTF_8.name()));
@@ -254,10 +255,11 @@ public class Digester {
             firstCause = e;
         }
 
-        if (!matches && getFallback() != null) {
+        Digester fallback = matches ? null : getFallback();
+        if (fallback != null) {
             // Try fallback algorithm
             try {
-                matches = getFallback().matches(message, digest);
+                matches = fallback.matches(message, digest);
             } catch (EncryptionException e) {
                 throw firstCause != null ? firstCause : e;
             }
@@ -289,16 +291,20 @@ public class Digester {
     }
 
     private Digester getFallback() {
-        if (fallbackDigester == null && fallbackAlgorithm != null) {
-            fallbackDigester = new Digester();
-            fallbackDigester.setProvider(provider);
-            fallbackDigester.setAlgorithm(fallbackAlgorithm);
-            fallbackDigester.setSaltSizeBytes(fallbackSaltSizeBytes);
-            fallbackDigester.setIterations(fallbackIterations);
-            fallbackDigester.setUsePBE(fallbackUsePBE);
-            fallbackDigester.setKeySizeBits(fallbackKeySizeBits);
-            fallbackDigester.setFormat(format);
+        Digester fallback = fallbackDigester;
+        if (fallback == null && fallbackAlgorithm != null) {
+            // Configure fully before publishing, so a concurrent caller never sees a half-built
+            // digester (IRT-2695). Two threads may each build one; both are equivalent.
+            fallback = new Digester();
+            fallback.setProvider(provider);
+            fallback.setAlgorithm(fallbackAlgorithm);
+            fallback.setSaltSizeBytes(fallbackSaltSizeBytes);
+            fallback.setIterations(fallbackIterations);
+            fallback.setUsePBE(fallbackUsePBE);
+            fallback.setKeySizeBits(fallbackKeySizeBits);
+            fallback.setFormat(format);
+            fallbackDigester = fallback;
         }
-        return fallbackDigester;
+        return fallback;
     }
 }
