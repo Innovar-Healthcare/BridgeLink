@@ -3,6 +3,7 @@ package com.mirth.commons.encryption.test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.reflect.Modifier;
 import java.security.Provider;
 
 import org.apache.commons.lang3.StringUtils;
@@ -18,6 +19,23 @@ public class DigesterTest {
     private static final String HASH_ARGON2ID_ADMIN = "18YvUkCbcCTfjb1yTF8cIUYeS5xtMFpDsqlQSOl3azbu7iKGR7e8Fw==";
     private static final String HASH_ARGON2D_ADMIN = "IyCkfAXvfcvhoI4lMKlQsShWJg/0197QzsTMMPgID4OIcAL95xlDxA==";
     private static final String HASH_ARGON2I_ADMIN = "IHRJ8lHxVv8whJMxFfWLMdpE2gx/0bwDV+oKGS9LquBnl2DFJgM0rA==";
+
+    /**
+     * Every hash literal committed before IRT-2628 changed the salt RNG must still verify under
+     * its original configuration. HASH_PBKDF2_ADMIN is also the admin seed hash shipped in
+     * the server/dbconf database scripts, so it is the hash every fresh install starts with.
+     * Logic-only: this runs on the suite's JVM and is not FIPS-JVM proof (Phase 33).
+     */
+    @Test
+    public void hashesWrittenBeforeRngSwapStillVerify_LogicOnly() throws Exception {
+        Provider bc = new org.bouncycastle.jce.provider.BouncyCastleProvider();
+
+        assertTrue("HASH_SHA256_ADMIN", createDigester(bc, "SHA256", 1000).matches("admin", HASH_SHA256_ADMIN));
+        assertTrue("HASH_PBKDF2_ADMIN", createDigester(bc, "PBKDF2WithHmacSHA256", 600000, true, 256).matches("admin", HASH_PBKDF2_ADMIN));
+        assertTrue("HASH_ARGON2ID_ADMIN", createDigester(bc, "Argon2", 3).matches("admin", HASH_ARGON2ID_ADMIN));
+        assertTrue("HASH_ARGON2D_ADMIN", createDigester(bc, "Argon2d", 4).matches("admin", HASH_ARGON2D_ADMIN));
+        assertTrue("HASH_ARGON2I_ADMIN", createDigester(bc, "Argon2i", 5).matches("admin", HASH_ARGON2I_ADMIN));
+    }
 
     @Test
     public void testSHA256() throws Exception {
@@ -260,6 +278,20 @@ public class DigesterTest {
         digester2.setFallbackKeySizeBits(digester1.getKeySizeBits());
 
         assertTrue(digester2.matches(input1, digest1));
+    }
+
+    /*
+     * IRT-2695: getFallback() builds the fallback digester lazily, and concurrent logins read it.
+     * It must be configured before it is published, and the field must be volatile so a reader on a
+     * weak memory model (aarch64) sees the configured state. This test pins only the volatile half.
+     * The configure-before-publish ordering is guarded by the comment in getFallback(): reverting to
+     * assigning the field first and configuring it afterwards would keep this test green. A stress
+     * test is not used: the old code rejected a correct legacy password only 2 times in 160,000
+     * concurrent logins on arm64.
+     */
+    @Test
+    public void testFallbackDigesterFieldIsVolatile() throws Exception {
+        assertTrue(Modifier.isVolatile(Digester.class.getDeclaredField("fallbackDigester").getModifiers()));
     }
 
     private Digester createDigester(Provider provider, String algorithm, int iterations) {

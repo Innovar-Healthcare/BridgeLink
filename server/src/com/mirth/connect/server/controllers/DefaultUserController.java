@@ -24,6 +24,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.mirth.commons.encryption.Digester;
+import com.mirth.commons.encryption.EncryptionException;
 import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.model.Credentials;
 import com.mirth.connect.model.ExtendedLoginStatus;
@@ -45,6 +46,8 @@ public class DefaultUserController extends UserController {
     public static final String VACUUM_LOCK_PERSON_STATEMENT_ID = "User.vacuumPersonTable";
     public static final String VACUUM_LOCK_PREFERENCES_STATEMENT_ID = "User.vacuumPersonPreferencesTable";
     private static final String INCORRECT_CREDENTIALS_MESSAGE = "Incorrect username or password.";
+    private static final String PASSWORD_NOT_HASHED_MESSAGE = "The new password could not be hashed. The existing password is unchanged.";
+    private static final String PASSWORD_NOT_STORED_MESSAGE = "The new password could not be saved. The existing password is unchanged.";
     private Logger logger = LogManager.getLogger(this.getClass());
     private ExtensionController extensionController = null;
 
@@ -169,28 +172,61 @@ public class DefaultUserController extends UserController {
 
             logger.debug("updating password for user id: " + userId);
 
-            Calendar pruneDate = PasswordRequirementsChecker.getInstance().getLastExpirationDate(passwordRequirements);
-
-            // If a null prune date is returned, do not prune
-            if (pruneDate != null) {
-                Map<String, Object> userDateMap = new HashMap<String, Object>();
-                userDateMap.put("id", userId);
-                userDateMap.put("pruneDate", pruneDate);
-
-                try {
-                    SqlConfig.getInstance().getSqlSessionManager().delete("User.prunePasswords", userDateMap);
-                } catch (Exception e) {
-                    // Don't abort changing the password if pruning fails.
-                    logger.error("There was an error pruning passwords for user id: " + userId, e);
-                }
+            /*
+             * Compute the new hash before anything is written. If hashing fails (for example the
+             * JVM cannot supply a salt generator), nothing has been pruned and the existing
+             * password is still stored. See IRT-2628.
+             */
+            String hashedPassword;
+            try {
+                hashedPassword = digester.digest(plainPassword);
+            } catch (EncryptionException e) {
+                throw new ControllerException(PASSWORD_NOT_HASHED_MESSAGE, e);
             }
+
+            Calendar pruneDate = PasswordRequirementsChecker.getInstance().getLastExpirationDate(passwordRequirements);
 
             Map<String, Object> userPasswordMap = new HashMap<String, Object>();
             userPasswordMap.put("id", userId);
-            userPasswordMap.put("password", digester.digest(plainPassword));
+            userPasswordMap.put("password", hashedPassword);
             userPasswordMap.put("passwordDate", Calendar.getInstance());
-            SqlConfig.getInstance().getSqlSessionManager().insert("User.updateUserPassword", userPasswordMap);
-            SqlConfig.getInstance().getSqlSessionManager().update("User.clearGracePeriod", userId);
+
+            /*
+             * Prune, insert and clear the grace period in one transaction, so that a failure at
+             * any step leaves the existing password stored and usable. The prune runs before the
+             * insert: pruning afterwards could delete the new row on databases whose timestamps
+             * have no fractional seconds. A failed prune fails the change instead of being
+             * ignored. See IRT-2628.
+             */
+            SqlSession session = null;
+            try {
+                session = SqlConfig.getInstance().getSqlSessionManager().openSession(false);
+
+                // If a null prune date is returned, do not prune
+                if (pruneDate != null) {
+                    Map<String, Object> userDateMap = new HashMap<String, Object>();
+                    userDateMap.put("id", userId);
+                    userDateMap.put("pruneDate", pruneDate);
+                    session.delete("User.prunePasswords", userDateMap);
+                }
+
+                session.insert("User.updateUserPassword", userPasswordMap);
+                session.update("User.clearGracePeriod", userId);
+                session.commit();
+            } catch (Exception e) {
+                if (session != null) {
+                    try {
+                        session.rollback(true);
+                    } catch (Exception rollbackException) {
+                        e.addSuppressed(rollbackException);
+                    }
+                }
+                throw new ControllerException(PASSWORD_NOT_STORED_MESSAGE, e);
+            } finally {
+                if (session != null) {
+                    session.close();
+                }
+            }
 
             return null;
         } catch (PersistenceException e) {
@@ -317,7 +353,18 @@ public class DefaultUserController extends UserController {
                 if (credentials != null) {
                     if (Pre22PasswordChecker.isPre22Hash(credentials.getPassword())) {
                         if (Pre22PasswordChecker.checkPassword(plainPassword, credentials.getPassword())) {
-                            checkOrUpdateUserPassword(validUser.getId(), plainPassword);
+                            /*
+                             * The pre-2.2 credential has been verified. Re-hashing it is an
+                             * upgrade, not a condition of login, so a failure here must not lock
+                             * the user out: the pre-2.2 credential stays stored and the re-hash is
+                             * retried at the next login. The log line carries the user id only.
+                             * See IRT-2628.
+                             */
+                            try {
+                                checkOrUpdateUserPassword(validUser.getId(), plainPassword);
+                            } catch (ControllerException | RuntimeException e) {
+                                logger.error("Could not re-hash the pre-2.2 password for user id " + validUser.getId() + ". The login proceeds and the re-hash is retried at the next login.", e);
+                            }
                             authorized = true;
                         }
                     } else {

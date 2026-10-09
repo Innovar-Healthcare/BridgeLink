@@ -3,11 +3,11 @@ package com.mirth.commons.encryption;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.Provider;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
 import java.util.Arrays;
+import java.util.Objects;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -27,9 +27,15 @@ public class Digester {
     private String algorithm = "PBKDF2WithHmacSHA256";
     private Provider provider;
     private Output format = Output.BASE64;
-    private boolean initialized = false;
 
-    private SecureRandom saltGenerator;
+    // IRT-2628, 30-REVIEW WR-01: digest() reads initialized and saltGenerator without the
+    // initialize() lock, so both are volatile and that reader sees the writes. initialize() must
+    // assign saltGenerator before it calls setInitialized(true), because the volatile write of the
+    // flag is what publishes the generator. A thread that saw the flag first could otherwise read
+    // a null generator even with both fields volatile.
+    private volatile boolean initialized = false;
+
+    private volatile SecureRandom saltGenerator;
     private int saltSizeBytes = DEFAULT_SALT_SIZE;
     private int iterations = DEFAULT_ITERATIONS;
     private boolean usePBE = true;
@@ -40,10 +46,23 @@ public class Digester {
     private int fallbackIterations = 1000;
     private boolean fallbackUsePBE = false;
     private int fallbackKeySizeBits = 256;
-    private Digester fallbackDigester;
+    // volatile: built lazily by getFallback() and read by concurrent logins (IRT-2695)
+    private volatile Digester fallbackDigester;
 
     // Typically shouldn't need to be changed
     private Charset charset = Charset.forName(System.getProperty("mirth.digester.charset", StandardCharsets.UTF_8.name()));
+
+    public Digester() {}
+
+    /**
+     * Test seam for IRT-2628 (D-10): injects the salt generator at construction. The public
+     * {@link #setSaltGenerator(SecureRandom)} also works as a seam, because initialize() keeps a
+     * generator that is already set; production uses the no-arg constructor and lets initialize()
+     * create the default {@code new SecureRandom()}.
+     */
+    Digester(SecureRandom saltGenerator) {
+        this.saltGenerator = Objects.requireNonNull(saltGenerator, "saltGenerator");
+    }
 
     public String getAlgorithm() {
         return algorithm;
@@ -173,14 +192,13 @@ public class Digester {
         this.initialized = initialized;
     }
 
-    public void initialize() throws EncryptionException {
+    public synchronized void initialize() throws EncryptionException {
         if (!isInitialized()) {
-            try {
-                saltGenerator = SecureRandom.getInstance("SHA1PRNG");
-            } catch (NoSuchAlgorithmException e) {
-                throw new EncryptionException(e);
+            if (saltGenerator == null) {
+                saltGenerator = new SecureRandom();
             }
 
+            // Must stay the last write in this block (see the comment on the fields).
             setInitialized(true);
         }
     }
@@ -195,7 +213,8 @@ public class Digester {
                 initialize();
             }
 
-            byte[] salt = saltGenerator.generateSeed(saltSizeBytes);
+            byte[] salt = new byte[saltSizeBytes];
+            saltGenerator.nextBytes(salt);
             byte[] digest = digest(message, salt);
 
             if (format == Output.HEXADECIMAL) {
@@ -254,10 +273,11 @@ public class Digester {
             firstCause = e;
         }
 
-        if (!matches && getFallback() != null) {
+        Digester fallback = matches ? null : getFallback();
+        if (fallback != null) {
             // Try fallback algorithm
             try {
-                matches = getFallback().matches(message, digest);
+                matches = fallback.matches(message, digest);
             } catch (EncryptionException e) {
                 throw firstCause != null ? firstCause : e;
             }
@@ -289,16 +309,20 @@ public class Digester {
     }
 
     private Digester getFallback() {
-        if (fallbackDigester == null && fallbackAlgorithm != null) {
-            fallbackDigester = new Digester();
-            fallbackDigester.setProvider(provider);
-            fallbackDigester.setAlgorithm(fallbackAlgorithm);
-            fallbackDigester.setSaltSizeBytes(fallbackSaltSizeBytes);
-            fallbackDigester.setIterations(fallbackIterations);
-            fallbackDigester.setUsePBE(fallbackUsePBE);
-            fallbackDigester.setKeySizeBits(fallbackKeySizeBits);
-            fallbackDigester.setFormat(format);
+        Digester fallback = fallbackDigester;
+        if (fallback == null && fallbackAlgorithm != null) {
+            // Configure fully before publishing, so a concurrent caller never sees a half-built
+            // digester (IRT-2695). Two threads may each build one; both are equivalent.
+            fallback = new Digester();
+            fallback.setProvider(provider);
+            fallback.setAlgorithm(fallbackAlgorithm);
+            fallback.setSaltSizeBytes(fallbackSaltSizeBytes);
+            fallback.setIterations(fallbackIterations);
+            fallback.setUsePBE(fallbackUsePBE);
+            fallback.setKeySizeBits(fallbackKeySizeBits);
+            fallback.setFormat(format);
+            fallbackDigester = fallback;
         }
-        return fallbackDigester;
+        return fallback;
     }
 }
