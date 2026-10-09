@@ -26,17 +26,18 @@ asserts this automatically, and is proven able to fail (see that test's javadoc 
 
 ## Scanner containment
 
-The `cve-scan.yml` workflow sets `SCAN_DIR` to `server/setup` and scans only that
-assembled tree with Trivy and OWASP Dependency-Check. This fixture is outside both
-scanners' reach by placement alone: `server/test/fixtures/` is not `server/lib` or
+The `cve-scan.yml` and `cve-daily.yml` workflows scan the assembled `server/setup` tree
+(and the shipped media) with Trivy; `cve-scan.yml` sets `SCAN_DIR` to `server/setup`. This
+fixture is outside the scanner's reach by placement alone: `server/test/fixtures/` is not `server/lib` or
 `server/testlib` (the two directories the ant `testclasspath` fileset covers), and
 `server/build.xml`'s `test-compile` target copies only `**/*.xml` and `**/*.json` out of
 the test tree into `test_classes` -- the jar itself reaches neither `test_classes`, nor
 the packaged tests jar, nor `server/setup`.
 
-A path-scoped OWASP Dependency-Check suppression is added anyway in
-`config/dependency-check-suppression.xml`, as defense in depth in case `SCAN_DIR` ever
-widens. No CVE id is added to `.trivyignore` for this fixture: that file suppresses by
+A path-scoped suppression was added anyway in `config/dependency-check-suppression.xml`,
+as defense in depth in case `SCAN_DIR` ever widens. It was written for the OWASP scanner,
+which no longer runs (IRT-2749), so today it is documentation only; Phase 35 (IRT-2750)
+replaces it. No CVE id is added to `.trivyignore` for this fixture: that file suppresses by
 CVE id globally, and doing so would also mask a genuine regression if a vulnerable Rhino
 ever returned to `server/lib`. `.trivyignore` instead carries a dated explanatory comment
 recording why no id was added there.

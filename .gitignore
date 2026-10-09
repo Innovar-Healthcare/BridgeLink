@@ -686,7 +686,7 @@ donkey/donkey-test
 /dependency-check-out/
 
 
-# CVE scan outputs (regenerated every run by scripts/scan-local.sh and CI; REPORT.md is tracked)
+# CVE scan outputs (regenerated every run by scripts/scan-local.sh and CI)
 /report.html
 /summary.md
 /trivy.json
