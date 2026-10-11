@@ -18,7 +18,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     # Bound total runtime (PR #190 / IRT-1539 hardening item 2). Value is a RESEARCH [ASSUMED]
     # default (A2) pending reconciliation against the public #190 diff.
     timeout-minutes: 60

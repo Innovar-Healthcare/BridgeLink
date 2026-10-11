@@ -1,0 +1,38 @@
+name: runner-guard
+
+# These workflows are copied into the public BridgeLink repo by the release export, and a
+# public repo takes pull requests from forks. A job that named Innovar's self-hosted runner
+# labels directly would let a fork's code run on Innovar's machines. Jobs choose their runner
+# through the RUNS_ON repo variable instead, which the public repo does not have, so its copy
+# falls back to GitHub-hosted runners. This check fails if any workflow names the labels.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: No workflow names the self-hosted labels
+        run: |
+          set -euo pipefail
+          # Where a runner label can appear: on a runs-on or labels line, or as a list item
+          # under runs-on (the YAML list form). Comments and step names are not checked.
+          if grep -nE '^\s*(runs-on:.*\bself-hosted|labels:.*\bself-hosted|-\s*self-hosted\b)' .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null; then
+            echo "::error::Name the runner through vars.RUNS_ON with a hosted fallback, never the self-hosted labels directly."
+            exit 1
+          fi
+          echo "ok: no workflow names the self-hosted labels"
