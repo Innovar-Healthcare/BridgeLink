@@ -1,19 +1,22 @@
 name: runner-guard
 
-# These workflows are copied into the public BridgeLink repo by the release export, and a
-# public repo takes pull requests from forks. A job that named Innovar's self-hosted runner
-# labels directly would let a fork's code run on Innovar's machines. Jobs choose their runner
-# through the RUNS_ON repo variable instead, which the public repo does not have, so its copy
-# falls back to GitHub-hosted runners. This check fails if any workflow names the labels.
+# These workflows are copied into the public BridgeLink repo by the release export. Jobs choose
+# their runner through the RUNS_ON repo variable, which the public repo does not have, so its
+# copies fall back to GitHub-hosted runners. scripts/runner-guard.py fails if a job names any
+# other runner, which would break that. It catches mistakes; what keeps public repos and forks
+# off the self-hosted runners is the runners' own repo allowlist (infra/ci-runners in
+# bridgelink-workspace). The script's header says why it is an allowlist.
 
 on:
   pull_request:
     paths:
       - ".github/workflows/**"
+      - "scripts/runner-guard.py"
   push:
     branches: [main]
     paths:
       - ".github/workflows/**"
+      - "scripts/runner-guard.py"
 
 permissions:
   contents: read
@@ -26,13 +29,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: No workflow names the self-hosted labels
-        run: |
-          set -euo pipefail
-          # Where a runner label can appear: on a runs-on or labels line, or as a list item
-          # under runs-on (the YAML list form). Comments and step names are not checked.
-          if grep -nE '^\s*(runs-on:.*\bself-hosted|labels:.*\bself-hosted|-\s*self-hosted\b)' .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null; then
-            echo "::error::Name the runner through vars.RUNS_ON with a hosted fallback, never the self-hosted labels directly."
-            exit 1
-          fi
-          echo "ok: no workflow names the self-hosted labels"
+      # Planted bad workflows must fail, so a green run below means something.
+      - name: The guard rejects every planted bad workflow
+        run: python3 scripts/runner-guard.py --self-test
+      - name: No workflow can reach the self-hosted runners
+        run: python3 scripts/runner-guard.py .github/workflows
