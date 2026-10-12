@@ -14,7 +14,7 @@
 #                                       [--deploy-only] [--help]
 #
 # Prerequisite: build the distribution once —
-#   cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+#   cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 #
 # Satisfies: NET-01 (D-01/D-03), plan 18-01 must_haves (boot/teardown proven twice
 # consecutively, 127.0.0.1-only bind, fresh keystore/appdata per run). Plan 18-05 adds the
@@ -236,19 +236,19 @@ preflight() {
 
     if [[ ! -f "${SERVER_SETUP}/server-lib/mirth-server.jar" ]]; then
         fatal "server/setup/server-lib/mirth-server.jar not found. Build the distribution first:
-  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     fi
     pass "server-lib/mirth-server.jar present"
 
     if [[ ! -f "${MIRTH_PROPS}" ]]; then
         fatal "server/setup/conf/mirth.properties not found. Build the distribution first:
-  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     fi
     pass "server/setup/conf/mirth.properties present"
 
     if [[ ! -f "${SERVER_SETUP}/mirth-server-launcher.jar" ]]; then
         fatal "server/setup/mirth-server-launcher.jar not found. Build the distribution first:
-  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     fi
     pass "mirth-server-launcher.jar present"
 
@@ -267,7 +267,7 @@ preflight() {
         pass "assembled distribution reconciles with the source-tree jars"
     else
         fatal "Assembled distribution is STALE (see reconciliation output above). Rebuild first:
-  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     fi
 
     mkdir -p "${HARNESS_LOG_DIR}"

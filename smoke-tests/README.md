@@ -20,7 +20,7 @@ Build the assembled distribution once before running the harness:
 
 ```bash
 cd server
-ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 ```
 
 This produces `server/setup/` (`server-lib/mirth-server.jar`, `mirth-server-launcher.jar`,

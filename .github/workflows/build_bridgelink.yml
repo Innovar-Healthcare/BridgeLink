@@ -58,7 +58,7 @@ jobs:
       - name: Build Bridgelink - unsigned
         if: github.ref != 'refs/heads/bridgelink_development'
         working-directory: server
-        run: ant -f mirth-build.xml -DdisableSigning=true
+        run: ant -f mirth-build.xml -Dskip.signing=true
 
       - name: Package distribution
         run: tar czf bridgelink.tar.gz -C server/ setup --transform 's|^setup|bridgelink/|'

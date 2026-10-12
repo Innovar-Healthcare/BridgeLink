@@ -15,7 +15,7 @@
 #      dist-shipped copies (server/build.xml docs-copy target,
 #      server/docs/* -> server/setup/docs/*). These are ONLY regenerated on
 #      a fresh dist build (see 26.1-RESEARCH.md "Runtime State Inventory") —
-#      run `cd server && ant -f mirth-build.xml -DdisableSigning=true
+#      run `cd server && ant -f mirth-build.xml -Dskip.signing=true
 #      -Dskip.build.tests=true` before this script, or checks 3-4 will
 #      correctly fail against a stale/absent server/setup/.
 #   4. The shipped server/setup/docs/NOTICE.txt carries the rebranded
@@ -70,7 +70,7 @@ fi
 # --- Check 3: shipped docs exist (dist-build output; fresh build required) ---
 for f in LICENSE.txt NOTICE.txt README.txt; do
   if [ ! -f "server/setup/docs/$f" ]; then
-    fail "server/setup/docs/$f not found — run a fresh dist build first (cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true)"
+    fail "server/setup/docs/$f not found — run a fresh dist build first (cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true)"
   fi
 done
 

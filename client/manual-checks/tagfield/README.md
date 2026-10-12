@@ -29,7 +29,7 @@ reintroduces the `WebEngine.loadContent` approach that caused IRT-2431.
 ## Prerequisites
 
 1. A built client, so `client/classes` exists:
-   `cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true`
+   `cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true`
 2. A JDK that bundles JavaFX (a `jdk+fx` build, for example Azul Zulu FX). A plain JDK fails at
    toolkit startup, which is a broken check rather than a failing one.
 3. A desktop session. Do not run this over a plain SSH connection.
