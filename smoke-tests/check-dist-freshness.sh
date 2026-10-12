@@ -35,7 +35,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SERVER_SETUP="${REPO_ROOT}/server/setup"
 SERVER_LIB="${SERVER_SETUP}/server-lib"
-REBUILD_HINT="cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+REBUILD_HINT="cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 info()  { echo -e "${YELLOW}INFO${NC}: $1"; }

@@ -37,7 +37,7 @@ smoke-tests/build.xml: ${smoke.setup.dir}/server-lib not found.
 
 The smoke-test driver borrows jars from the ASSEMBLED distribution (server/setup/).
 Build it first, e.g.:
-    ant -f server/mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+    ant -f server/mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 
 Then re-run this build, or pass -Dsmoke.setup.dir=/path/to/setup to point at an
 already-built distribution elsewhere.
