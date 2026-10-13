@@ -329,8 +329,8 @@ public class DigestAuthenticator extends Authenticator {
                         rsp = digest(ha1, nonceString, nonceCountString, clientNonceString, qop, ha2);
                     }
 
+                    // H(A1) is not logged: it answers any challenge for this user and realm.
                     if (logger.isTraceEnabled()) {
-                        logger.trace("H(A1): " + ha1);
                         logger.trace("H(A2): " + ha2);
                         logger.trace("response: " + rsp);
                     }
@@ -483,8 +483,10 @@ public class DigestAuthenticator extends Authenticator {
      * Never substitutes: String.getBytes would turn each unmappable character into '?', so a
      * password made of such characters would be matched by a row of question marks.
      */
-    static byte[] encodeStrict(String value, Charset charset) {
-        CharsetEncoder encoder = charset.newEncoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+    private static byte[] encodeStrict(String value, Charset charset) {
+        CharsetEncoder encoder = charset.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
         try {
             ByteBuffer buffer = encoder.encode(CharBuffer.wrap(value));
             byte[] bytes = new byte[buffer.remaining()];
@@ -499,10 +501,14 @@ public class DigestAuthenticator extends Authenticator {
      * Reads a string taken off the wire as strict UTF-8, or returns null when its bytes are not
      * valid UTF-8 or it holds a char that cannot have come from a header.
      */
-    static String utf8Reading(String wireValue) {
+    private static String utf8Reading(String wireValue) {
         try {
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(wireBytes(wireValue))).toString();
-        } catch (CharacterCodingException e) {
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(wireBytes(wireValue)))
+                .toString();
+        } catch (IOException e) {
             return null;
         }
     }
@@ -513,10 +519,10 @@ public class DigestAuthenticator extends Authenticator {
      * what the client hashed. A char above 0xFF cannot have come from a header, and is refused
      * rather than hashed as a substitute.
      */
-    static byte[] wireBytes(String value) throws CharacterCodingException {
+    private static byte[] wireBytes(String value) throws IOException {
         for (int i = 0; i < value.length(); i++) {
             if (value.charAt(i) > 0xFF) {
-                throw new CharacterCodingException();
+                throw new IOException("A request part holds the character U+" + String.format("%04X", (int) value.charAt(i)) + ", which cannot come from an HTTP header.");
             }
         }
         return value.getBytes(StandardCharsets.ISO_8859_1);
