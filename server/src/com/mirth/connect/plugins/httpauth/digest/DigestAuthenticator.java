@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -227,28 +229,38 @@ public class DigestAuthenticator extends Authenticator {
                 }
 
                 /*
-                 * Calculate H(A1).
-                 * 
-                 * Algorithm MD5: A1 = username:realm:password
-                 * 
-                 * Algorithm MD5-sess: A1 = H(username:realm:password):nonce:cnonce
+                 * The password is the one part with no byte form of its own, so it is hashed once
+                 * per charset a client may have used: UTF-8, which the challenge offers, then
+                 * ISO-8859-1 for clients that ignore it. A charset that cannot encode the password
+                 * gives no candidate, so no candidate is ever built from a substitute character.
                  */
-                String ha1;
+                List<byte[]> passwordCandidates = new ArrayList<byte[]>();
+                byte[] utf8Password = encodeStrict(password, StandardCharsets.UTF_8);
+                if (utf8Password != null) {
+                    passwordCandidates.add(utf8Password);
+                }
+                byte[] latin1Password = encodeStrict(password, StandardCharsets.ISO_8859_1);
+                if (latin1Password != null && (utf8Password == null || !Arrays.equals(latin1Password, utf8Password))) {
+                    passwordCandidates.add(latin1Password);
+                }
+                if (passwordCandidates.isEmpty()) {
+                    throw new Exception("Password for username " + username + " cannot be encoded.");
+                }
 
+                boolean md5Sess;
                 if (algorithm == null || (StringUtils.equalsIgnoreCase(algorithm, Algorithm.MD5.toString()) && properties.getAlgorithms().contains(Algorithm.MD5))) {
-                    ha1 = digest(username, realm, password);
+                    md5Sess = false;
                 } else if (StringUtils.equalsIgnoreCase(algorithm, Algorithm.MD5_SESS.toString()) && properties.getAlgorithms().contains(Algorithm.MD5_SESS)) {
                     if (StringUtils.isBlank(clientNonceString)) {
                         throw new Exception("Client nonce missing.");
                     }
-                    String credentialsDigest = digest(username, realm, password);
-                    ha1 = digest(credentialsDigest, nonceString, clientNonceString);
+                    md5Sess = true;
                 } else {
                     throw new Exception("Algorithm \"" + algorithm + "\" not supported.");
                 }
 
                 /*
-                 * Calculate H(A2).
+                 * Calculate H(A2). It does not depend on the password, so it is computed once.
                  * 
                  * QOP undefined/auth: A2 = method:uri
                  * 
@@ -265,33 +277,55 @@ public class DigestAuthenticator extends Authenticator {
                     throw new Exception("Quality of protection mode \"" + qop + "\" not supported.");
                 }
 
-                /*
-                 * Calculate response.
-                 * 
-                 * QOP undefined: response = H(H(A1):nonce:H(A2))
-                 * 
-                 * QOP auth/auth-int: response = H(H(A1):nonce:nc:cnonce:qop:H(A2))
-                 */
-                String rsp;
-
-                if (qop == null) {
-                    rsp = digest(ha1, nonceString, ha2);
-                } else {
+                if (qop != null) {
                     if (StringUtils.isBlank(nonceCountString)) {
                         throw new Exception("Nonce count missing.");
                     } else if (StringUtils.isBlank(clientNonceString)) {
                         throw new Exception("Client nonce missing.");
                     }
-                    rsp = digest(ha1, nonceString, nonceCountString, clientNonceString, qop, ha2);
                 }
 
-                if (logger.isTraceEnabled()) {
-                    logger.trace("H(A1): " + ha1);
-                    logger.trace("H(A2): " + ha2);
-                    logger.trace("response: " + rsp);
+                boolean matched = false;
+                for (byte[] passwordBytes : passwordCandidates) {
+                    /*
+                     * Calculate H(A1).
+                     * 
+                     * Algorithm MD5: A1 = username:realm:password
+                     * 
+                     * Algorithm MD5-sess: A1 = H(username:realm:password):nonce:cnonce
+                     */
+                    String ha1 = digest(username, realm, passwordBytes);
+                    if (md5Sess) {
+                        ha1 = digest(ha1, nonceString, clientNonceString);
+                    }
+
+                    /*
+                     * Calculate response.
+                     * 
+                     * QOP undefined: response = H(H(A1):nonce:H(A2))
+                     * 
+                     * QOP auth/auth-int: response = H(H(A1):nonce:nc:cnonce:qop:H(A2))
+                     */
+                    String rsp;
+                    if (qop == null) {
+                        rsp = digest(ha1, nonceString, ha2);
+                    } else {
+                        rsp = digest(ha1, nonceString, nonceCountString, clientNonceString, qop, ha2);
+                    }
+
+                    if (logger.isTraceEnabled()) {
+                        logger.trace("H(A1): " + ha1);
+                        logger.trace("H(A2): " + ha2);
+                        logger.trace("response: " + rsp);
+                    }
+
+                    if (StringUtils.equalsIgnoreCase(rsp, response)) {
+                        matched = true;
+                        break;
+                    }
                 }
 
-                if (StringUtils.equalsIgnoreCase(rsp, response)) {
+                if (matched) {
                     /*
                      * If the status is valid, return a successful result. Otherwise, the status
                      * will remain stale and a challenge will be reissued.
@@ -300,7 +334,7 @@ public class DigestAuthenticator extends Authenticator {
                         return AuthenticationResult.Success(username, realm);
                     }
                 } else {
-                    throw new Exception("Response digest \"" + response + "\" does not match expected digest \"" + rsp + "\".");
+                    throw new Exception("Response digest \"" + response + "\" does not match the password in any supported charset.");
                 }
             } catch (Exception e) {
                 logger.debug("Error validating digest response.", e);
