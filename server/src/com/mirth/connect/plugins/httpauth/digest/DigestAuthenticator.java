@@ -222,8 +222,24 @@ public class DigestAuthenticator extends Authenticator {
                     throw new Exception("Opaque value \"" + opaque + "\" does not match the expected value \"" + properties.getOpaque() + "\".");
                 }
 
+                /*
+                 * A client that sends a UTF-8 username arrives as one char per byte, so look the
+                 * name up as UTF-8 first, then as received. The hash keeps using the wire string,
+                 * which is the bytes the client hashed.
+                 */
                 Map<String, String> credentialsSource = getCredentials(properties);
-                String password = credentialsSource.get(username);
+                String storedUsername = username;
+                String password = null;
+                String utf8Username = utf8Reading(username);
+                if (utf8Username != null && !utf8Username.equals(username)) {
+                    password = credentialsSource.get(utf8Username);
+                    if (password != null) {
+                        storedUsername = utf8Username;
+                    }
+                }
+                if (password == null) {
+                    password = credentialsSource.get(username);
+                }
                 if (password == null) {
                     throw new Exception("Credentials for username " + username + " not found.");
                 }
@@ -331,7 +347,7 @@ public class DigestAuthenticator extends Authenticator {
                      * will remain stale and a challenge will be reissued.
                      */
                     if (status == Status.VALID) {
-                        return AuthenticationResult.Success(username, realm);
+                        return AuthenticationResult.Success(storedUsername, realm);
                     }
                 } else {
                     throw new Exception("Response digest \"" + response + "\" does not match the password in any supported charset.");
@@ -472,6 +488,18 @@ public class DigestAuthenticator extends Authenticator {
             byte[] bytes = new byte[buffer.remaining()];
             buffer.get(bytes);
             return bytes;
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Reads a string taken off the wire as strict UTF-8, or returns null when its bytes are not
+     * valid UTF-8 or it holds a char that cannot have come from a header.
+     */
+    static String utf8Reading(String wireValue) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(wireBytes(wireValue))).toString();
         } catch (CharacterCodingException e) {
             return null;
         }
