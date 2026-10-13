@@ -254,6 +254,15 @@ public class DigestAuthenticatorTest {
     }
 
     @Test
+    public void testChallengeOffersUtf8Charset() throws Exception {
+        String header = wwwAuthenticate(authenticator.authenticate(request(null)));
+
+        assertTrue(header, header.contains("charset=UTF-8"));
+        assertFalse(header, header.contains("charset=\"UTF-8\""));
+        assertTrue(header, header.contains("realm=\"" + REALM + "\""));
+    }
+
+    @Test
     public void testWireCharacterAboveFfIsRefused() throws Exception {
         // The server receives one char per header byte, so this username cannot come off the wire
         String username = "\u0416";
