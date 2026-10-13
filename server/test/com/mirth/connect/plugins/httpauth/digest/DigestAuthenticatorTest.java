@@ -242,6 +242,29 @@ public class DigestAuthenticatorTest {
         assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), LATIN1_PASSWORD.getBytes(StandardCharsets.UTF_8), "MD5", "auth").getStatus());
     }
 
+    @Test
+    public void testUtf8UsernameFindsItsEntry() throws Exception {
+        // "Jose" with an acute e
+        String username = "Jos\u00e9";
+        storeCredentials(username, "secret");
+
+        AuthenticationResult result = login(username.getBytes(StandardCharsets.UTF_8), ascii("secret"), "MD5", "auth");
+        assertEquals(AuthStatus.SUCCESS, result.getStatus());
+        assertEquals(username, result.getUsername());
+    }
+
+    @Test
+    public void testWireCharacterAboveFfIsRefused() throws Exception {
+        // The server receives one char per header byte, so this username cannot come off the wire
+        String username = "\u0416";
+        storeCredentials(username, "secret");
+
+        // Hashed over the substitute a lenient encoder would write for the username
+        String nonce = challenge();
+        String header = authorization(username, "?".getBytes(StandardCharsets.ISO_8859_1), ascii("secret"), "MD5", "auth", nonce);
+        assertEquals(AuthStatus.CHALLENGED, authenticator.authenticate(request(header)).getStatus());
+    }
+
     private void storeCredentials(String username, String password) {
         Map<String, String> credentials = new HashMap<>();
         credentials.put(username, password);
