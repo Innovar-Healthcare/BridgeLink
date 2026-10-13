@@ -189,6 +189,59 @@ public class DigestAuthenticatorTest {
         assertEquals(AuthStatus.CHALLENGED, login(ascii("alice"), ascii("not-the-secret"), "MD5", "auth").getStatus());
     }
 
+    @Test
+    public void testPasswordThatCannotBeEncodedNeverMatches() throws Exception {
+        // A lone surrogate cannot be encoded in UTF-8 or ISO-8859-1
+        storeCredentials("alice", "\uD800abc");
+
+        // The substitute a lenient encoder writes, as a client hashing ISO-8859-1 would send it
+        assertEquals(AuthStatus.CHALLENGED, login(ascii("alice"), "?abc".getBytes(StandardCharsets.ISO_8859_1), "MD5", "auth").getStatus());
+        // The UTF-8 replacement character in place of the surrogate
+        assertEquals(AuthStatus.CHALLENGED, login(ascii("alice"), "\ufffdabc".getBytes(StandardCharsets.UTF_8), "MD5", "auth").getStatus());
+    }
+
+    @Test
+    public void testUtf8ClientWithNonLatin1PasswordLogsIn() throws Exception {
+        storeCredentials("alice", NON_LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), NON_LATIN1_PASSWORD.getBytes(StandardCharsets.UTF_8), "MD5", "auth").getStatus());
+    }
+
+    @Test
+    public void testUtf8NonLatin1PasswordWithMd5SessLogsIn() throws Exception {
+        storeCredentials("alice", NON_LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), NON_LATIN1_PASSWORD.getBytes(StandardCharsets.UTF_8), "MD5-sess", "auth").getStatus());
+    }
+
+    @Test
+    public void testUtf8NonLatin1PasswordWithAuthIntLogsIn() throws Exception {
+        storeCredentials("alice", NON_LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), NON_LATIN1_PASSWORD.getBytes(StandardCharsets.UTF_8), "MD5", "auth-int").getStatus());
+    }
+
+    @Test
+    public void testQuestionMarksForNonLatin1PasswordAreRefused() throws Exception {
+        storeCredentials("alice", NON_LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.CHALLENGED, login(ascii("alice"), "??????".getBytes(StandardCharsets.ISO_8859_1), "MD5", "auth").getStatus());
+    }
+
+    @Test
+    public void testLatin1PasswordHashedAsIso88591LogsIn() throws Exception {
+        storeCredentials("alice", LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), LATIN1_PASSWORD.getBytes(StandardCharsets.ISO_8859_1), "MD5", "auth").getStatus());
+    }
+
+    @Test
+    public void testLatin1PasswordHashedAsUtf8LogsIn() throws Exception {
+        storeCredentials("alice", LATIN1_PASSWORD);
+
+        assertEquals(AuthStatus.SUCCESS, login(ascii("alice"), LATIN1_PASSWORD.getBytes(StandardCharsets.UTF_8), "MD5", "auth").getStatus());
+    }
+
     private void storeCredentials(String username, String password) {
         Map<String, String> credentials = new HashMap<>();
         credentials.put(username, password);
