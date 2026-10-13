@@ -13,6 +13,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -389,9 +395,11 @@ public class DigestAuthenticator extends Authenticator {
     }
 
     /**
-     * Calculates the MD5 digest for all objects passed in, concatenated with ':'. InputStreams will
-     * be read in and updated directly via a byte buffer. Any other object will be converted to a
-     * String updated with the equivalent ISO-8859-1 representation.
+     * Calculates the MD5 digest for all objects passed in, concatenated with ':'. InputStreams are
+     * read in and updated directly via a byte buffer, and byte arrays are used as they are: the
+     * password always arrives as bytes from {@link #encodeStrict}. Any other object is a part taken
+     * off the wire or a hex digest, and is hashed as the bytes the client sent (see
+     * {@link #wireBytes}).
      */
     private String digest(Object... parts) throws NoSuchAlgorithmException, IOException {
         MessageDigest md = MessageDigest.getInstance("MD5");
@@ -407,7 +415,7 @@ public class DigestAuthenticator extends Authenticator {
             } else if (parts[i] instanceof byte[]) {
                 md.update((byte[]) parts[i]);
             } else {
-                md.update(String.valueOf(parts[i]).getBytes(StandardCharsets.ISO_8859_1));
+                md.update(wireBytes(String.valueOf(parts[i])));
             }
 
             if (i < parts.length - 1) {
@@ -416,6 +424,38 @@ public class DigestAuthenticator extends Authenticator {
         }
 
         return TypeUtil.toString(md.digest(), 16);
+    }
+
+    /**
+     * Encodes a string in the given charset, or returns null when any character cannot be encoded.
+     * Never substitutes: String.getBytes would turn each unmappable character into '?', so a
+     * password made of such characters would be matched by a row of question marks.
+     */
+    static byte[] encodeStrict(String value, Charset charset) {
+        CharsetEncoder encoder = charset.newEncoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            ByteBuffer buffer = encoder.encode(CharBuffer.wrap(value));
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the bytes the client sent for a string taken off the wire. Jetty turns each header
+     * byte into one char of the same value, so the ISO-8859-1 encoding of that string is exactly
+     * what the client hashed. A char above 0xFF cannot have come from a header, and is refused
+     * rather than hashed as a substitute.
+     */
+    static byte[] wireBytes(String value) throws CharacterCodingException {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) > 0xFF) {
+                throw new CharacterCodingException();
+            }
+        }
+        return value.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private DigestHttpAuthProperties getReplacedProperties(RequestInfo request) {
