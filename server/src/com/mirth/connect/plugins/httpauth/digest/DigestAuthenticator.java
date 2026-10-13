@@ -402,6 +402,8 @@ public class DigestAuthenticator extends Authenticator {
                 digestBuilder.append(", ");
             }
         }
+        // RFC 7616 writes the charset directive unquoted, unlike the directives above.
+        digestBuilder.append(", charset=UTF-8");
         return AuthenticationResult.Challenged(digestBuilder.toString());
     }
 
