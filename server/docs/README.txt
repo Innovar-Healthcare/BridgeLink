@@ -61,9 +61,9 @@ By default BridgeLink creates a self-signed certificate for its web server, so b
 
 BridgeLink 26.x requires Java 17 or later. Because of Oracle's Java licensing changes, we recommend a free OpenJDK distribution such as Eclipse Temurin, Azul Zulu, or Amazon Corretto.
 
-Java 9 and later require separate JVM options to be set. These options are included in the Java command string automatically when running blserver, blservice, or blcommand.
+BridgeLink also requires a set of JVM module options (--add-modules, --add-exports and --add-opens). These options are included in the Java command string automatically when running blserver, blservice, or blcommand.
 
-If you are running BridgeLink manually with your own Java command string, then make sure to include the options from /docs/mcservice-java9+.vmoptions.
+If you are running BridgeLink manually with your own Java command string, then make sure to include the options from /docs/mcservice-java9+.vmoptions. That file is a reference copy of the module options. The launchers read their own files instead: blservice.vmoptions for the service and blserver.vmoptions for the blserver console launcher.
 
 
 5. More Information
