@@ -150,7 +150,7 @@ public class RhinoEngineVersionDifferentialTest {
             throw new IllegalStateException("Expected " + description + " at " + path.getAbsolutePath()
                     + " -- run this test with the working directory set to server/ "
                     + "(ant junit dir=\"${basedir}\"), and ensure server/classes has been built "
-                    + "(cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true).");
+                    + "(cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true).");
         }
     }
 

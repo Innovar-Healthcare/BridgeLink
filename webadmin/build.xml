@@ -72,7 +72,7 @@
 		<resourcecount property="xstream.count">
 			<fileset dir="${server.setup}/client-lib" includes="xstream-*.jar" erroronmissingdir="false" />
 		</resourcecount>
-		<fail message="No xstream-*.jar in ${server.setup}/client-lib -- rebuild the server distribution before building webadmin (cd server &amp;&amp; ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true)">
+		<fail message="No xstream-*.jar in ${server.setup}/client-lib -- rebuild the server distribution before building webadmin (cd server &amp;&amp; ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true)">
 			<condition>
 				<equals arg1="${xstream.count}" arg2="0" />
 			</condition>

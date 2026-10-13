@@ -94,7 +94,7 @@ fi
 # ---------------------------------------------------------------------------
 if [[ ! -f "${REPO_ROOT}/server/setup/server-lib/mirth-server.jar" ]]; then
     err "server/setup/server-lib/mirth-server.jar not found. Build the distribution first:
-  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     exit 2
 fi
 

@@ -22,7 +22,7 @@
 # Default dist dir: ../../server/setup relative to this script (matches
 # run-smoke-test.sh's SERVER_SETUP convention), so it can be run standalone against
 # a locally-built distribution:
-#   ant -f server/mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+#   ant -f server/mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 #
 set -uo pipefail
 
@@ -89,7 +89,7 @@ info "Distribution dir: ${DIST}"
 
 if [[ ! -d "${DIST}/extensions/dicom/lib" ]]; then
     fail "No assembled distribution found at ${DIST}/extensions/dicom/lib"
-    info "Build one first: ant -f server/mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true"
+    info "Build one first: ant -f server/mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true"
     write_template_findings "no assembled distribution at ${DIST}/extensions/dicom/lib"
     exit 0
 fi
