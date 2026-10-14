@@ -421,7 +421,7 @@ PYEOF
 
 allocate_ports() {
     hr
-    info "Allocating ephemeral ports..."
+    info "Allocating ports (outside the ephemeral range)..."
     HTTP_PORT=$(free_port)
     HTTPS_PORT=$(free_port)
     # Reserved for later plans (channel listeners / endpoint stubs) — allocated now so

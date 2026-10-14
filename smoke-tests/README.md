@@ -234,7 +234,7 @@ To add the next fixture:
      (Following a stale "IDs 1-23 are taken" instruction is what produced the only ID reuse in
      the tree's history.)
    - `<description>` ends with "Test-only; never deploy to production."
-   - Every ephemeral port/path is a `${VARNAME}` placeholder, never a hardcoded value.
+   - Every per-run port/path is a `${VARNAME}` placeholder, never a hardcoded value.
    - A real transformer step (JavaScript Step, `com.mirth.connect.plugins.javascriptstep.JavaScriptStep`)
      that extracts or sets a `channelMap` variable (e.g. `patientName`) referenced by the
      destination template, so L2 content assertions (18-07) have something concrete to
@@ -255,7 +255,7 @@ To add the next fixture:
      properties block does not match the real class shape.
 2. **Add any new placeholder variable** to `ENVSUBST_ALLOWLIST` in `run-smoke-test.sh`
    (search for that variable name — it is centralized in one place) and to the port/dir
-   allocator (`allocate_ports`/`allocate_work_dirs`) if it needs a fresh ephemeral
+   allocator (`allocate_ports`/`allocate_work_dirs`) if it needs a fresh per-run
    value per run. Never widen this to bare `envsubst` (T-18-10 — arbitrary environment
    expansion into imported XML is a tampering/injection risk).
 3. **Register the fixture** in `run-smoke-test.sh`: append the base filename (no
@@ -305,7 +305,7 @@ this pattern", not re-derived from scratch.
 
 `RecordingHttpStub` (`smoke-tests/src/com/mirth/connect/smoketest/stubs/RecordingHttpStub.java`,
 built on JDK built-in `com.sun.net.httpserver`, zero new jars — the same pattern as
-`SoapStub`) exposes three contexts on one ephemeral port:
+`SoapStub`) exposes three contexts on one per-run port:
 
 - **`/record`** — record-everything context. Every request (method, path, query, headers,
   body) is captured into a `RecordedRequest` and appended to a synchronized list, queryable
