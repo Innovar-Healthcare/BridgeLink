@@ -34,9 +34,14 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.mirth.connect.client.core.api.MirthApiException;
+import com.mirth.connect.model.ServerEvent;
+import com.mirth.connect.model.ServerEvent.Level;
+import com.mirth.connect.model.ServerEvent.Outcome;
 import com.mirth.connect.server.api.MirthServlet;
+import com.mirth.connect.server.controllers.ConfigurationController;
 import com.mirth.connect.server.controllers.ContextFactoryController;
 import com.mirth.connect.server.controllers.ControllerFactory;
+import com.mirth.connect.server.controllers.EventController;
 import com.mirth.connect.server.util.TemplateValueReplacer;
 import com.mirth.connect.server.util.javascript.MirthContextFactory;
 
@@ -46,6 +51,16 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
     private static final Logger logger = LogManager.getLogger(DatabaseConnectorServlet.class);
     private static final TemplateValueReplacer replacer = new TemplateValueReplacer();
     private static final ContextFactoryController contextFactoryController = ControllerFactory.getFactory().createContextFactoryController();
+
+    /**
+     * Name of the audit event that records where a Get Tables call connected (IRT-2915). The
+     * authorization event for the call is written before the URL is resolved, so it cannot carry
+     * the target; this second event is written when the call finishes, whether or not the
+     * connection succeeded. A FAILURE outcome does not mean the target was contacted: a call that
+     * fails earlier, for example on an unknown driver class, records the target it was given.
+     */
+    static final String CONNECTION_EVENT_NAME = "Get Tables connection";
+    static final String TARGET_ATTRIBUTE = "target";
 
     /**
      * The charset a schema or table name identifier must be composed entirely of before it may
@@ -69,12 +84,19 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
         super(request, sc, PLUGIN_POINT);
     }
 
+    DatabaseConnectorServlet(HttpServletRequest request, SecurityContext sc, ControllerFactory controllerFactory) {
+        super(request, null, sc, PLUGIN_POINT, true, controllerFactory);
+    }
+
     @Override
     public SortedSet<Table> getTables(String channelId, String channelName, String driver, String url, String username, String password, Set<String> tableNamePatterns, String selectLimit, Set<String> resourceIds) {
         CustomDriver customDriver = null;
         Connection connection = null;
+        String target = null;
+        boolean success = false;
         try {
             url = replacer.replaceValues(url, channelId, channelName);
+            target = JdbcUrlTarget.describe(url);
             username = replacer.replaceValues(username, channelId, channelName);
             password = replacer.replaceValues(password, channelId, channelName);
 
@@ -171,10 +193,19 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
                 tableInfoList.add(table);
             }
 
+            success = true;
             return tableInfoList;
         } catch (Exception e) {
             throw new MirthApiException(new Exception("Could not retrieve database tables and columns.", e));
         } finally {
+            /*
+             * A null target means the call stopped before the URL was resolved. Audit before
+             * closing the connection, so a driver whose close() throws cannot skip the record.
+             */
+            if (target != null) {
+                dispatchConnectionEvent(target, success);
+            }
+
             if (connection != null) {
                 try {
                     connection.close();
@@ -182,6 +213,35 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
                 }
             }
         }
+    }
+
+    private void dispatchConnectionEvent(String target, boolean success) {
+        try {
+            EventController eventController = controllerFactory.createEventController();
+            ConfigurationController configurationController = controllerFactory.createConfigurationController();
+            eventController.dispatchEvent(createConnectionEvent(configurationController.getServerId(), getCurrentUserId(), getRequestIpAddress(), target, success));
+        } catch (Exception e) {
+            // Never let auditing replace the call's own result or exception
+            logger.error("Could not record the Get Tables connection target in the audit log.", e);
+        }
+    }
+
+    /**
+     * Builds the audit event recording where a Get Tables call connected. The target must already
+     * be reduced by {@link JdbcUrlTarget#describe(String)}; the raw URL can carry credentials and
+     * must never reach this method.
+     * <p>
+     * Package-private and static so DatabaseConnectorServletAuditTest can check the event without
+     * standing up the servlet.
+     */
+    static ServerEvent createConnectionEvent(String serverId, int userId, String ipAddress, String target, boolean success) {
+        ServerEvent event = new ServerEvent(serverId, CONNECTION_EVENT_NAME);
+        event.setUserId(userId);
+        event.setIpAddress(ipAddress);
+        event.setLevel(Level.INFORMATION);
+        event.setOutcome(success ? Outcome.SUCCESS : Outcome.FAILURE);
+        event.addAttribute(TARGET_ATTRIBUTE, target);
+        return event;
     }
 
     /**
