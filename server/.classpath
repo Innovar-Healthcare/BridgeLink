@@ -116,7 +116,7 @@
 	<classpathentry kind="lib" path="lib/javax/jakarta.inject-2.6.1.jar"/>
 	<classpathentry kind="lib" path="lib/javax/javax.json-1.0.4.jar"/>
 	<classpathentry kind="lib" path="lib/javax/javax.json-api-1.0.jar"/>
-	<classpathentry kind="lib" path="lib/javax/javax.mail-1.6.2.jar"/>
+	<classpathentry kind="lib" path="lib/javax/jakarta.mail-1.6.8.jar"/>
 	<classpathentry kind="lib" path="lib/javax/jakarta.ws.rs-api-2.1.6.jar"/>
 	<classpathentry kind="lib" path="lib/jetty/jetty-ee-12.0.32.jar"/>
 	<classpathentry kind="lib" path="lib/jetty/jetty-http-12.0.32.jar"/>

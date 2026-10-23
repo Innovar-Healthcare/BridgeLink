@@ -721,9 +721,10 @@ in place of an upstream one — it is never placed on any runtime classpath.
 | `fixtures/xstream-1.4.21-mangled.jar` | 1.4.21 (mangled) | `9de5fc65538a580289e5b4c97d956ca9d9f0f63a` (locally computed — **no upstream `.sha1` sidecar**; this is a derived artifact) | Break-dependency **armed default** (D-25, Phase 23 plan 02) — a byte-for-byte copy of `fixtures/xstream-1.4.21.jar` with `com/thoughtworks/xstream/io/xml/DomReader.class` removed via `zip -d smoke-tests/fixtures/xstream-1.4.21-mangled.jar 'com/thoughtworks/xstream/io/xml/DomReader.class'`, so `MirthDomReader`'s own superclass fails to link and the harness raises `NoClassDefFoundError` at the import seam (`SMOKE-FAILURE-CLASS: import`) unconditionally. This is the in-script `FIXTURE_JAR` default — no `BREAK_FIXTURE_JAR` override needed. **Never placed on any runtime classpath**; lives under `fixtures/` only. |
 
 GreenMail's transitive `com.sun.mail:jakarta.mail` dependency is intentionally NOT
-downloaded — the shipped `server/setup/server-lib/javax/javax.mail-1.6.2.jar` already
-provides the `javax.mail.*` API at runtime, and adding a second mail jar would create a
-duplicate-package classpath conflict (see Pitfall 5 in `18-RESEARCH.md`).
+downloaded — the shipped `server/setup/server-lib/javax/jakarta.mail-1.6.8.jar` (the same
+`com.sun.mail:jakarta.mail` 1.6.x artifact, still in the `javax.mail.*` packages) already
+provides that API at runtime, and adding a second mail jar would create a duplicate-package
+classpath conflict (see Pitfall 5 in `18-RESEARCH.md`).
 
 ## Directory layout
 
