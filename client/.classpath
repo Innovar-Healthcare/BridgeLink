@@ -103,17 +103,17 @@
 			<accessrule kind="nonaccessible" pattern="*/**"/>
 		</accessrules>
 	</classpathentry>
-	<classpathentry kind="lib" path="lib/log4j-1.2-api-2.25.4.jar">
+	<classpathentry kind="lib" path="lib/log4j-1.2-api-2.25.5.jar">
 		<attributes>
 			<attribute name="javadoc_location" value="https://logging.apache.org/log4j/2.x/log4j-1.2-api/apidocs/"/>
 		</attributes>
 	</classpathentry>
-	<classpathentry kind="lib" path="lib/log4j-api-2.25.4.jar">
+	<classpathentry kind="lib" path="lib/log4j-api-2.25.5.jar">
 		<attributes>
 			<attribute name="javadoc_location" value="https://logging.apache.org/log4j/2.x/log4j-api/apidocs/"/>
 		</attributes>
 	</classpathentry>
-	<classpathentry kind="lib" path="lib/log4j-core-2.25.4.jar">
+	<classpathentry kind="lib" path="lib/log4j-core-2.25.5.jar">
 		<attributes>
 			<attribute name="javadoc_location" value="https://logging.apache.org/log4j/2.x/log4j-core/apidocs/"/>
 		</attributes>
@@ -198,7 +198,7 @@
 	<classpathentry kind="lib" path="lib/httpclient-4.5.13.jar"/>
 	<classpathentry kind="lib" path="lib/httpmime-4.5.13.jar"/>
 	<classpathentry kind="lib" path="/Donkey/lib/slf4j-api-2.0.16.jar"/>
-	<classpathentry kind="lib" path="/Donkey/lib/log4j-slf4j2-impl-2.25.4.jar"/>
+	<classpathentry kind="lib" path="/Donkey/lib/log4j-slf4j2-impl-2.25.5.jar"/>
 	<classpathentry kind="lib" path="lib/hapi-base-2.3.jar"/>
 	<classpathentry kind="lib" path="lib/hapi-structures-v21-2.3.jar"/>
 	<classpathentry kind="lib" path="lib/hapi-structures-v22-2.3.jar"/>
