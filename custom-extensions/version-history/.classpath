@@ -30,7 +30,7 @@
     <classpathentry kind="lib" path="../../client/lib/jackson-core-2.18.12.jar"/>
     <classpathentry kind="lib" path="../../client/lib/jackson-databind-2.18.12.jar"/>
     <classpathentry kind="lib" path="../../client/lib/commons-lang3-3.18.0.jar"/>
-    <classpathentry kind="lib" path="../../client/lib/commons-io-2.13.0.jar"/>
+    <classpathentry kind="lib" path="../../client/lib/commons-io-2.22.0.jar"/>
     <classpathentry kind="lib" path="../../client/lib/swingx-core-1.6.2.jar"/>
 
     <classpathentry kind="lib" path="../../server/lib/jsch-0.2.18.jar"/>

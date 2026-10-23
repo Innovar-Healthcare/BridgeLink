@@ -19,7 +19,7 @@ import org.apache.commons.io.IOUtils;
 import org.junit.Test;
 
 /**
- * API-surface compatibility test for commons-io 2.16.1.
+ * API-surface compatibility test for the shipped commons-io.
  *
  * Exercises the core {@link IOUtils} utility methods — copy, toByteArray, and toString — used
  * pervasively throughout BridgeLink connectors and utilities, to confirm the upgraded JAR is
