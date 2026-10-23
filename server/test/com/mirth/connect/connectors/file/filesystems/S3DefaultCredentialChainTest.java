@@ -16,6 +16,7 @@ import java.io.File;
 import java.net.ServerSocket;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ServiceLoader;
 
 import org.junit.After;
 import org.junit.Before;
@@ -26,6 +27,7 @@ import org.junit.rules.TemporaryFolder;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.InstanceProfileCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.http.async.SdkAsyncHttpService;
 
 /**
  * Owner of the IRT-2573 facts about the vendored AWS SDK v2.
@@ -40,12 +42,16 @@ import software.amazon.awssdk.core.exception.SdkClientException;
  * directory; AWS environment variables cannot be unset in-process and are only tolerated.</li>
  * <li>apache-client must remain the only synchronous HTTP implementation on the classpath, because
  * the SDK ranks any other one above it for every client built without an explicit HTTP client.</li>
+ * <li>Core ships no asynchronous HTTP implementation and no Netty (IRT-3145). Nothing in Core or the
+ * commercial plugins builds an async client, and the SDK's default runtime dependency on
+ * netty-nio-client brought in a Netty CVE stream for code that never ran.</li>
  * </ul>
  */
 public class S3DefaultCredentialChainTest {
 
     private static final String EC2_METADATA_UTILS = "software.amazon.awssdk.regions.internal.util.EC2MetadataUtils";
     private static final String APACHE5_SDK_HTTP_SERVICE = "software.amazon.awssdk.http.apache5.Apache5SdkHttpService";
+    private static final String NETTY_CHANNEL = "io.netty.channel.Channel";
     private static final String[] ISOLATED_PROPERTIES = { "aws.sharedCredentialsFile", "aws.configFile",
             "aws.ec2MetadataServiceEndpoint", "aws.accessKeyId", "aws.secretAccessKey", "aws.sessionToken" };
 
@@ -134,6 +140,19 @@ public class S3DefaultCredentialChainTest {
             // correct: apache-client stays the only synchronous HTTP implementation
         } catch (LinkageError e) {
             fail("apache5-client is on the classpath and the SDK would rank Apache5SdkHttpService above ApacheSdkHttpService for every client built without an explicit HTTP client (IRT-2573): " + e);
+        }
+    }
+
+    @Test
+    public void noAsyncHttpServiceOrNettyOnClasspath() {
+        for (SdkAsyncHttpService service : ServiceLoader.load(SdkAsyncHttpService.class, getClass().getClassLoader())) {
+            fail("An asynchronous AWS HTTP implementation is on the classpath (" + service.getClass().getName() + "), but Core ships none (IRT-3145)");
+        }
+        try {
+            Class.forName(NETTY_CHANNEL, false, getClass().getClassLoader());
+            fail("Netty is on the classpath, but Core ships none (IRT-3145)");
+        } catch (ClassNotFoundException expected) {
+            // correct: no Netty jar is vendored
         }
     }
 }

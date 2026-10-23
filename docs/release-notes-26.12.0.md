@@ -47,3 +47,29 @@ encoding.
 
 Fix: correct the sender to use CRLF line endings. There is no setting to restore the
 previous behaviour.
+
+## Upgrade - Netty and the AWS Asynchronous HTTP Client Are No Longer Shipped (IRT-3145)
+
+BridgeLink 26.12.0 no longer ships Netty or the AWS SDK's asynchronous HTTP client
+(`netty-nio-client`). In 26.9 these were in `server-lib/aws/ext/netty/`. Nothing in
+BridgeLink used them: the File connector's Amazon S3 support uses the AWS SDK's
+synchronous client, which is unchanged. Removing them clears the Netty findings
+from vulnerability scans of the 26.12.0 media.
+
+This affects you only if your own code used those jars: a channel script or code
+template that builds an AWS asynchronous client, such as `S3AsyncClient`, or calls
+`io.netty` classes directly, or a custom library that expects them on the server
+classpath.
+
+Symptom: building an AWS asynchronous client fails with `SdkClientException: Unable
+to load an HTTP implementation from any provider in the chain`. A channel script that
+uses `io.netty` classes fails with a JavaScript `TypeError`, and Java code fails with
+`NoClassDefFoundError`. Synchronous AWS clients, such as `S3Client`, are not affected.
+
+Fix: use the synchronous client instead. If you need the asynchronous client, copy
+the `aws/ext/netty/` directory out of your 26.9 `server-lib` before you upgrade, or
+take it from the 26.9 `.tar.gz`. After the upgrade, put it in `custom-lib`, set
+`server.includecustomlib = true` in `mirth.properties`, and restart the server. Those
+jars then load exactly as they did in 26.9, and they also bring back the Netty
+findings in vulnerability scans. The `netty-nio-client` jar must match the AWS SDK
+version BridgeLink ships, which is 2.55.8 in both 26.9 and 26.12.0.
