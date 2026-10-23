@@ -60,7 +60,7 @@
 	<classpathentry kind="lib" path="lib/database/mysql-connector-java-5.1.32-bin.jar"/>
 	<classpathentry kind="lib" path="lib/HikariCP-2.5.1.jar"/>
 	<classpathentry kind="lib" path="lib/javassist-3.19.0-GA.jar"/>
-	<classpathentry kind="lib" path="lib/guava-18.0.jar"/>
+	<classpathentry kind="lib" path="lib/guava/guava-33.7.2-jre.jar"/>
 	<classpathentry kind="lib" path="lib/quartz-all-2.1.7.jar"/>
 	<classpathentry kind="lib" path="testlib/junit-4.8.1.jar"/>
 	<classpathentry kind="lib" path="testlib/mockito-core-2.7.9.jar"/>
