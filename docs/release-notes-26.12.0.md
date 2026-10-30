@@ -73,3 +73,28 @@ take it from the 26.9 `.tar.gz`. After the upgrade, put it in `custom-lib`, set
 jars then load exactly as they did in 26.9, and they also bring back the Netty
 findings in vulnerability scans. The `netty-nio-client` jar must match the AWS SDK
 version BridgeLink ships, which is 2.55.8 in both 26.9 and 26.12.0.
+
+## Upgrade - Built-in Derby Servers Are Pointed at Java 21 (IRT-2363)
+
+Since 26.9 the server refuses to start on the built-in Derby database, the default,
+with any Java older than 21. The launchers accept any Java from 17 to 21 and take the
+first one they find, so on a machine with both Java 17 and Java 21 installed the
+service could start on 17 and restart in a loop.
+
+The Linux installer and the Linux RPM now check the database during every install
+and upgrade. With the built-in Derby database they find an installed Java 21 and
+point the service at it, through `INSTALL4J_JAVA_HOME_OVERRIDE` in a systemd drop-in,
+`/etc/systemd/system/blservice.service.d/20-bridgelink-java.conf`. If no Java 21 is
+installed, the installer does not start the service and says why on its last screen;
+the RPM prints a warning. With an external database nothing changes, and Java 17 is
+still supported. The macOS installer already did this. The Windows installer does
+not.
+
+The server's error message keeps its first sentence and now adds which Java it is
+running on, from which folder, and how to point it at Java 21:
+
+```
+embedded Derby requires Java 21+ as of 26.9; upgrade Java or switch to an external database. This server is running Java 17 from <folder>. To use an installed Java 21, run the BridgeLink installer again on Linux or macOS, ...
+```
+
+Scripts that match the first sentence still match.
