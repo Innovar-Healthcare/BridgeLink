@@ -127,13 +127,17 @@ public class DatabaseConnectorServlet extends MirthServlet implements DatabaseCo
             int oldLoginTimeout = DriverManager.getLoginTimeout();
             DriverManager.setLoginTimeout(30);
 
-            if (customDriver != null) {
-                connection = customDriver.connect(url, username, password);
-            } else {
-                connection = DriverManager.getConnection(url, username, password);
+            try {
+                if (customDriver != null) {
+                    connection = customDriver.connect(url, username, password);
+                } else {
+                    connection = DriverManager.getConnection(url, username, password);
+                }
+            } finally {
+                // The login timeout is JVM-wide, so a failed connect must not leave it at 30 for every channel
+                DriverManager.setLoginTimeout(oldLoginTimeout);
             }
 
-            DriverManager.setLoginTimeout(oldLoginTimeout);
             DatabaseMetaData dbMetaData = connection.getMetaData();
 
             // the sorted set to hold the table information
