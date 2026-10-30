@@ -14,9 +14,14 @@ import com.icegreen.greenmail.util.ServerSetup;
 /**
  * D-07 SMTP endpoint stub: wraps GreenMail 1.6.15 (18-RESEARCH.md Pattern 4).
  *
- * <p>Classpath note: GreenMail is paired with the shipped {@code javax.mail-1.6.2.jar}
- * (server/setup/server-lib/javax/) — NEVER {@code jakarta.mail} (Pitfall 5, incompatible
- * package namespace with GreenMail 1.6.15's javax.mail-based API).
+ * <p>Classpath note: GreenMail uses the shipped {@code jakarta.mail-1.6.8.jar}
+ * (server/setup/server-lib/javax/), the {@code com.sun.mail:jakarta.mail} 1.6.x artifact, which
+ * provides the {@code javax.mail} packages. Never add GreenMail's own transitive mail jar
+ * ({@code com.sun.mail:jakarta.mail} 1.6.7) beside it: with two jars exporting
+ * {@code javax.mail.*}, whichever comes first on the classpath wins silently, so the harness could
+ * be testing a mail version the server does not ship; a version skew between them would surface
+ * as {@code LinkageError}/{@code NoSuchMethodError} (Pitfall 5). A Jakarta Mail 2.x jar would not
+ * work either, because GreenMail 1.6.15 is written against {@code javax.mail}.
  */
 public class SmtpStub {
 

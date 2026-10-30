@@ -34,13 +34,11 @@ fixture is outside the scanner's reach by placement alone: `server/test/fixtures
 the test tree into `test_classes` -- the jar itself reaches neither `test_classes`, nor
 the packaged tests jar, nor `server/setup`.
 
-A path-scoped suppression was added anyway in `config/dependency-check-suppression.xml`,
-as defense in depth in case `SCAN_DIR` ever widens. It was written for the OWASP scanner,
-which no longer runs (IRT-2749), so today it is documentation only; Phase 35 (IRT-2750)
-replaces it. No CVE id is added to `.trivyignore` for this fixture: that file suppresses by
-CVE id globally, and doing so would also mask a genuine regression if a vulnerable Rhino
-ever returned to `server/lib`. `.trivyignore` instead carries a dated explanatory comment
-recording why no id was added there.
+No note in `config/cve-notes.json` covers this fixture. A note has no path scope, so one
+written for the Rhino finding would also annotate the real rhino 1.7.13 jars shipped in the
+26.3.1 media, where the finding is genuine. The former suppression files, one of which was a
+path-scoped OWASP entry for this fixture, were retired in IRT-2750 when reviewed notes
+replaced them; placement outside every scan directory is the whole containment.
 
 ## Provenance
 

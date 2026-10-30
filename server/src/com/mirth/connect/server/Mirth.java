@@ -165,6 +165,14 @@ public class Mirth extends Thread {
     static final String DERBY_JAVA_ERROR_MSG =
         "embedded Derby requires Java 21+ as of 26.9; upgrade Java or switch to an external database";
 
+    // What the log adds after DERBY_JAVA_ERROR_MSG (IRT-2363). The message itself stays verbatim:
+    // the host agent, the release check, the smoke harness and the container test match on it.
+    static final String DERBY_JAVA_FIX_HINT =
+        "To use an installed Java 21, run the BridgeLink installer again on Linux or macOS, which points"
+            + " the service at it; or set INSTALL4J_JAVA_HOME_OVERRIDE to its folder in the service's"
+            + " environment; on Windows, remove Java versions older than 21. See section 4 of"
+            + " docs/README.txt.";
+
     /**
      * Pure evaluate method for the Derby/Java-21 startup preflight (JAVA-04).
      * Unconditional per D-11: no WARN state, no override flag - blocks iff the
@@ -173,6 +181,15 @@ public class Mirth extends Thread {
      */
     static boolean derbyPreflightBlocks(String databaseType, int javaFeatureVersion) {
         return "derby".equalsIgnoreCase(databaseType) && javaFeatureVersion < 21;
+    }
+
+    /**
+     * The line logged when the Derby preflight blocks: DERBY_JAVA_ERROR_MSG unchanged, then the
+     * Java this server is running on and how to point it at Java 21 (IRT-2363).
+     */
+    static String derbyJavaErrorMessage(int javaFeatureVersion, String javaHome) {
+        return DERBY_JAVA_ERROR_MSG + ". This server is running Java " + javaFeatureVersion + " from " + javaHome
+            + ". " + DERBY_JAVA_FIX_HINT;
     }
 
     /**
@@ -266,7 +283,7 @@ public class Mirth extends Thread {
         String dbType = mirthProperties.getString("database");
 
         if (derbyPreflightBlocks(dbType, Runtime.version().feature())) {
-            logger.error(DERBY_JAVA_ERROR_MSG);
+            logger.error(derbyJavaErrorMessage(Runtime.version().feature(), System.getProperty("java.home")));
             System.exit(EXIT_STARTUP_ABORTED);
         }
     }

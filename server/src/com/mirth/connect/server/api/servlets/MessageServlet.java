@@ -60,6 +60,7 @@ import com.mirth.connect.server.controllers.ConfigurationController;
 import com.mirth.connect.server.controllers.ControllerFactory;
 import com.mirth.connect.server.controllers.EngineController;
 import com.mirth.connect.server.controllers.EventController;
+import com.mirth.connect.server.controllers.InvalidMetaDataColumnException;
 import com.mirth.connect.server.controllers.MessageController;
 import com.mirth.connect.server.util.DICOMMessageUtil;
 import com.mirth.connect.util.MessageImporter.MessageImportException;
@@ -224,6 +225,9 @@ public class MessageServlet extends MirthServlet implements MessageServletInterf
                     messageController.reprocessMessages(channelId, filter, replace, metaDataIds);
                 } catch (ControllerException e) {
                     logger.error("Error reprocessing messages for channel " + channelId + ": " + e.getMessage(), e);
+                } catch (InvalidMetaDataColumnException e) {
+                    // The caller already has its 204, so the log is the only place this rejection can surface.
+                    logger.error("Error reprocessing messages for channel " + channelId + ": " + e.getMessage());
                 }
             }
         };

@@ -25,3 +25,76 @@ A comma-separated list lets one build load on both versions:
 ```xml
 <mirthVersion>26.9.0, 26.12.0</mirthVersion>
 ```
+
+## Upgrade - HTTP Listener Rejects Chunked Requests With Bare LF Line Endings (IRT-2544)
+
+BridgeLink 26.12.0 ships Jetty 12.0.40, which fixes CVE-2026-19203, an HTTP request
+smuggling flaw. As part of that fix, the HTTP Listener and the HTTPS Listener (SSL
+Settings) now require CRLF line endings inside a chunked request body: on each
+chunk-size line, after each chunk's data, and in any trailers. A chunked request that
+uses a bare LF in those places is rejected with HTTP 500.
+
+Requests sent with `Content-Length` are not affected, and neither are bare LF line
+endings in the request line or headers. The Web Service Listener does not use Jetty
+and is not affected. Standard HTTP client libraries already send CRLF; a sender that
+writes HTTP by hand over a raw socket is the case to check.
+
+Symptom: the sending system receives HTTP 500, and `mirth.log` records an ERROR
+"Error receiving message" for each rejected request. The channel shows no message for
+the request, because it is rejected before it reaches the channel. If a channel that
+worked on 26.9 stops receiving from one particular sender after the upgrade, check
+whether that sender uses chunked transfer encoding.
+
+Fix: correct the sender to use CRLF line endings. There is no setting to restore the
+previous behaviour.
+
+## Upgrade - Netty and the AWS Asynchronous HTTP Client Are No Longer Shipped (IRT-3145)
+
+BridgeLink 26.12.0 no longer ships Netty or the AWS SDK's asynchronous HTTP client
+(`netty-nio-client`). In 26.9 these were in `server-lib/aws/ext/netty/`. Nothing in
+BridgeLink used them: the File connector's Amazon S3 support uses the AWS SDK's
+synchronous client, which is unchanged. Removing them clears the Netty findings
+from vulnerability scans of the 26.12.0 media.
+
+This affects you only if your own code used those jars: a channel script or code
+template that builds an AWS asynchronous client, such as `S3AsyncClient`, or calls
+`io.netty` classes directly, or a custom library that expects them on the server
+classpath.
+
+Symptom: building an AWS asynchronous client fails with `SdkClientException: Unable
+to load an HTTP implementation from any provider in the chain`. A channel script that
+uses `io.netty` classes fails with a JavaScript `TypeError`, and Java code fails with
+`NoClassDefFoundError`. Synchronous AWS clients, such as `S3Client`, are not affected.
+
+Fix: use the synchronous client instead. If you need the asynchronous client, copy
+the `aws/ext/netty/` directory out of your 26.9 `server-lib` before you upgrade, or
+take it from the 26.9 `.tar.gz`. After the upgrade, put it in `custom-lib`, set
+`server.includecustomlib = true` in `mirth.properties`, and restart the server. Those
+jars then load exactly as they did in 26.9, and they also bring back the Netty
+findings in vulnerability scans. The `netty-nio-client` jar must match the AWS SDK
+version BridgeLink ships, which is 2.55.8 in both 26.9 and 26.12.0.
+
+## Upgrade - Built-in Derby Servers Are Pointed at Java 21 (IRT-2363)
+
+Since 26.9 the server refuses to start on the built-in Derby database, the default,
+with any Java older than 21. The launchers accept any Java from 17 to 21 and take the
+first one they find, so on a machine with both Java 17 and Java 21 installed the
+service could start on 17 and restart in a loop.
+
+The Linux installer and the Linux RPM now check the database during every install
+and upgrade. With the built-in Derby database they find an installed Java 21 and
+point the service at it, through `INSTALL4J_JAVA_HOME_OVERRIDE` in a systemd drop-in,
+`/etc/systemd/system/blservice.service.d/20-bridgelink-java.conf`. If no Java 21 is
+installed, the installer does not start the service and says why on its last screen;
+the RPM prints a warning. With an external database nothing changes, and Java 17 is
+still supported. The macOS installer already did this. The Windows installer does
+not.
+
+The server's error message keeps its first sentence and now adds which Java it is
+running on, from which folder, and how to point it at Java 21:
+
+```
+embedded Derby requires Java 21+ as of 26.9; upgrade Java or switch to an external database. This server is running Java 17 from <folder>. To use an installed Java 21, run the BridgeLink installer again on Linux or macOS, ...
+```
+
+Scripts that match the first sentence still match.

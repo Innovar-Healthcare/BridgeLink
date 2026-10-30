@@ -59,7 +59,11 @@ By default BridgeLink creates a self-signed certificate for its web server, so b
 4. Java Requirements
 ==================================================
 
-BridgeLink 26.x requires Java 17 or later. Because of Oracle's Java licensing changes, we recommend a free OpenJDK distribution such as Eclipse Temurin, Azul Zulu, or Amazon Corretto.
+BridgeLink 26.x runs on Java 17 to 21. With the built-in Derby database, the default, it needs Java 21: on an older Java the server stops at startup and logs that embedded Derby requires Java 21, which Java it is running on, and how to fix it. With an external database, Java 17 is fine.
+
+If Java 21 is installed but the service starts on an older Java, point the service at Java 21. On Linux and macOS, run the BridgeLink installer again: with the built-in Derby database it finds an installed Java 21 and sets INSTALL4J_JAVA_HOME_OVERRIDE to its folder in the service's environment. You can also set that variable yourself; on Linux, run systemctl edit blservice and add Environment=INSTALL4J_JAVA_HOME_OVERRIDE=<Java 21 folder> under [Service]. On Windows, remove Java versions older than 21.
+
+Because of Oracle's Java licensing changes, we recommend a free OpenJDK distribution such as Eclipse Temurin, Azul Zulu, or Amazon Corretto.
 
 BridgeLink also requires a set of JVM module options (--add-modules, --add-exports and --add-opens). These options are included in the Java command string automatically when running blserver, blservice, or blcommand.
 

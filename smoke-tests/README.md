@@ -4,7 +4,7 @@
 
 An end-to-end smoke harness (IRT-1491 / NET-01, NET-02, NET-05; roadmap D-02) that boots
 the real assembled BridgeLink distribution directly on the runner JVM — embedded Derby,
-ephemeral ports, an auto-generated keystore — health-checks it, and tears down cleanly.
+per-run random ports, an auto-generated keystore — health-checks it, and tears down cleanly.
 Later plans in Phase 18 extend this foundation to deploy a reference channel set covering
 every stock connector type, pump representative HL7v2 messages through them, and assert
 delivery/transformation/error-free logs (NET-02), plus a self-verifying broken-dependency
@@ -77,9 +77,15 @@ D-04).
    `check-dist-freshness.sh` to confirm the assembled distribution actually matches the
    source-tree jars (fails fatally with a rebuild hint if not; suppressible only via
    `SMOKE_SKIP_DIST_FRESHNESS=1`, see Prerequisites).
-2. Allocates ephemeral ports (HTTP, HTTPS, MLLP, HTTP listener, SMTP, SCP, SOAP — plus a
+2. Allocates every port up front (HTTP, HTTPS, MLLP, HTTP listener, SMTP, SCP, SOAP — plus a
    derived `SOAP_URL`) and a per-run channel work directory (`IN_DIR`/`OUT_DIR`/
-   `SQLITE_PATH`) under a fresh `mktemp -d`.
+   `SQLITE_PATH`) under a fresh `mktemp -d`. `free_port` picks each port at random from
+   **outside** the kernel's ephemeral range (read from `ip_local_port_range`, or
+   `net.inet.ip.portrange` on macOS), checks it is free, and never returns the same port
+   twice in one run. Do not go back to binding port 0: that draws from the ephemeral range
+   and reserves nothing once the socket closes, so two fixtures could get the same port, or
+   an outgoing connection could take one before the channel deployed. Either fails the
+   deploy with `Failed to bind to /127.0.0.1:<port>`.
 3. Patches a copy of `server/setup/conf/mirth.properties` in place (`sed -i.smoke-bak`):
    `http.port`, `https.port`, a fresh `dir.appdata` under a per-run temp directory, and
    binds `http.host`/`https.host` to `127.0.0.1` (the shipped default is `0.0.0.0` — a CI
@@ -228,7 +234,7 @@ To add the next fixture:
      (Following a stale "IDs 1-23 are taken" instruction is what produced the only ID reuse in
      the tree's history.)
    - `<description>` ends with "Test-only; never deploy to production."
-   - Every ephemeral port/path is a `${VARNAME}` placeholder, never a hardcoded value.
+   - Every per-run port/path is a `${VARNAME}` placeholder, never a hardcoded value.
    - A real transformer step (JavaScript Step, `com.mirth.connect.plugins.javascriptstep.JavaScriptStep`)
      that extracts or sets a `channelMap` variable (e.g. `patientName`) referenced by the
      destination template, so L2 content assertions (18-07) have something concrete to
@@ -249,7 +255,7 @@ To add the next fixture:
      properties block does not match the real class shape.
 2. **Add any new placeholder variable** to `ENVSUBST_ALLOWLIST` in `run-smoke-test.sh`
    (search for that variable name — it is centralized in one place) and to the port/dir
-   allocator (`allocate_ports`/`allocate_work_dirs`) if it needs a fresh ephemeral
+   allocator (`allocate_ports`/`allocate_work_dirs`) if it needs a fresh per-run
    value per run. Never widen this to bare `envsubst` (T-18-10 — arbitrary environment
    expansion into imported XML is a tampering/injection risk).
 3. **Register the fixture** in `run-smoke-test.sh`: append the base filename (no
@@ -299,7 +305,7 @@ this pattern", not re-derived from scratch.
 
 `RecordingHttpStub` (`smoke-tests/src/com/mirth/connect/smoketest/stubs/RecordingHttpStub.java`,
 built on JDK built-in `com.sun.net.httpserver`, zero new jars — the same pattern as
-`SoapStub`) exposes three contexts on one ephemeral port:
+`SoapStub`) exposes three contexts on one per-run port:
 
 - **`/record`** — record-everything context. Every request (method, path, query, headers,
   body) is captured into a `RecordedRequest` and appended to a synchronized list, queryable
@@ -715,9 +721,10 @@ in place of an upstream one — it is never placed on any runtime classpath.
 | `fixtures/xstream-1.4.21-mangled.jar` | 1.4.21 (mangled) | `9de5fc65538a580289e5b4c97d956ca9d9f0f63a` (locally computed — **no upstream `.sha1` sidecar**; this is a derived artifact) | Break-dependency **armed default** (D-25, Phase 23 plan 02) — a byte-for-byte copy of `fixtures/xstream-1.4.21.jar` with `com/thoughtworks/xstream/io/xml/DomReader.class` removed via `zip -d smoke-tests/fixtures/xstream-1.4.21-mangled.jar 'com/thoughtworks/xstream/io/xml/DomReader.class'`, so `MirthDomReader`'s own superclass fails to link and the harness raises `NoClassDefFoundError` at the import seam (`SMOKE-FAILURE-CLASS: import`) unconditionally. This is the in-script `FIXTURE_JAR` default — no `BREAK_FIXTURE_JAR` override needed. **Never placed on any runtime classpath**; lives under `fixtures/` only. |
 
 GreenMail's transitive `com.sun.mail:jakarta.mail` dependency is intentionally NOT
-downloaded — the shipped `server/setup/server-lib/javax/javax.mail-1.6.2.jar` already
-provides the `javax.mail.*` API at runtime, and adding a second mail jar would create a
-duplicate-package classpath conflict (see Pitfall 5 in `18-RESEARCH.md`).
+downloaded — the shipped `server/setup/server-lib/javax/jakarta.mail-1.6.8.jar` (the same
+`com.sun.mail:jakarta.mail` 1.6.x artifact, still in the `javax.mail.*` packages) already
+provides that API at runtime, and adding a second mail jar would create a duplicate-package
+classpath conflict (see Pitfall 5 in `18-RESEARCH.md`).
 
 ## Directory layout
 
