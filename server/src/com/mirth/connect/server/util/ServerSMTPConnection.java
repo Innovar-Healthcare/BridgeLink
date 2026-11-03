@@ -176,6 +176,8 @@ public class ServerSMTPConnection {
 
         // These have to be set after the authenticator, so that a new mail session isn't created
         ConfigurationController configurationController = ControllerFactory.getFactory().createConfigurationController();
+        // Before the mail session is first created, which is when the flag is read
+        ServerSMTPIdentityCheck.apply(email, secure, ServerSMTPIdentityCheck.isEnabled(configurationController));
         Properties mailProperties = email.getMailSession().getProperties();
         mailProperties.setProperty("mail.smtp.ssl.protocols", StringUtils.join(MirthSSLUtil.getEnabledHttpsProtocols(configurationController.getHttpsClientProtocols()), ' '));
         mailProperties.setProperty("mail.smtp.ssl.ciphersuites", StringUtils.join(MirthSSLUtil.getEnabledHttpsCipherSuites(configurationController.getHttpsCipherSuites()), ' '));
