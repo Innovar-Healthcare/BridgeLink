@@ -91,6 +91,35 @@ public class ServerSettingsTest {
     }
 
     // -----------------------------------------------------------------------
+    // smtp.checkserveridentity — the mail server name check setting
+    // -----------------------------------------------------------------------
+
+    @Test
+    public void smtpCheckServerIdentityReadsAsOffWhenNeverStored() {
+        // An upgraded server has no stored row, and keeps today's behaviour: the check is off
+        ServerSettings settings = new ServerSettings("env", "server", new Properties());
+        assertEquals("0", settings.getProperties().getProperty("smtp.checkserveridentity"));
+    }
+
+    @Test
+    public void smtpCheckServerIdentityRoundTrips() {
+        Properties on = new Properties();
+        on.setProperty("smtp.checkserveridentity", "1");
+        assertEquals("1", new ServerSettings("env", "server", on).getProperties().getProperty("smtp.checkserveridentity"));
+
+        Properties off = new Properties();
+        off.setProperty("smtp.checkserveridentity", "0");
+        assertEquals("0", new ServerSettings("env", "server", off).getProperties().getProperty("smtp.checkserveridentity"));
+    }
+
+    @Test
+    public void emptyServerSettingsLeaveSmtpCheckServerIdentityUnchanged() {
+        // The Swing Administrator saves settings built from a bare ServerSettings; with no value
+        // set, the save must not write the key, so the stored setting is left as it is
+        assertFalse(new ServerSettings().getProperties().containsKey("smtp.checkserveridentity"));
+    }
+
+    // -----------------------------------------------------------------------
     // reconcileSmtpAuth — authType drives the smtpAuth boolean
     // -----------------------------------------------------------------------
 

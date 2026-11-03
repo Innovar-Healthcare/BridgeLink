@@ -98,3 +98,31 @@ embedded Derby requires Java 21+ as of 26.9; upgrade Java or switch to an extern
 ```
 
 Scripts that match the first sentence still match.
+
+## Upgrade - Checking the Mail Server's Host Name
+
+When BridgeLink sends email over SSL or STARTTLS, it has always checked that the mail
+server's certificate comes from a trusted issuer, but not that the certificate was issued
+for the mail server it meant to reach. Someone in the network path holding any trusted
+certificate could pose as the mail server and read the mail login and the mail itself.
+
+26.12.0 adds a setting that turns that check on: "Verify the mail server's host name",
+under Secure Connection in the Email section of WebAdmin's Server settings page. It
+covers every email the server sends over SSL or STARTTLS: SMTP Sender destinations,
+alerts, the test email, email sent from channel scripts and transformers, and plugins that
+send email through the server's email settings. A change applies to the next email, with
+no restart, on every server that shares the database. It has no effect while Secure
+Connection is None.
+
+- **Upgraded servers keep the check off**, so mail that works today keeps working. Turn it
+  on once your mail server's certificate names the host name BridgeLink connects to.
+- **New installs have it on.**
+
+While the check is on, sending fails when the mail server is reached by IP address, or
+by a host name its certificate does not list. Use the test email on the same page to try
+the setting before you save it: the test follows the checkbox as it is on screen. If a
+send fails after you turn the check on, either change the SMTP host to a name the
+certificate lists, or turn the check off.
+
+The desktop Administrator has no control for this setting, and saving its settings leaves
+the setting as it is.

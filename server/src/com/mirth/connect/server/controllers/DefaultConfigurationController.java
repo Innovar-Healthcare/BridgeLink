@@ -133,6 +133,7 @@ import com.mirth.connect.server.tools.ClassPathResource;
 import com.mirth.connect.server.util.DatabaseUtil;
 import com.mirth.connect.server.util.PasswordRequirementsChecker;
 import com.mirth.connect.server.util.ResourceUtil;
+import com.mirth.connect.server.util.ServerSMTPIdentityCheck;
 import com.mirth.connect.server.util.SqlConfig;
 import com.mirth.connect.server.util.StatementLock;
 import com.mirth.connect.util.ChannelDependencyException;
@@ -1795,6 +1796,13 @@ public class DefaultConfigurationController extends com.mirth.connect.server.con
         com.mirth.connect.server.controllers.ConfigurationController configurationController = com.mirth.connect.server.controllers.ControllerFactory.getFactory().createConfigurationController();
         String protocols = properties.getProperty("protocols", StringUtils.join(MirthSSLUtil.getEnabledHttpsProtocols(configurationController.getHttpsClientProtocols()), ' '));
         String cipherSuites = properties.getProperty("cipherSuites", StringUtils.join(MirthSSLUtil.getEnabledHttpsCipherSuites(configurationController.getHttpsCipherSuites()), ' '));
+
+        // WebAdmin sends its unsaved checkbox value; other callers send none and get the stored setting
+        String checkServerIdentity = properties.getProperty(ServerSMTPIdentityCheck.TEST_EMAIL_PROPERTY);
+        boolean checkServerIdentityEnabled = checkServerIdentity != null ? Boolean.parseBoolean(checkServerIdentity) : ServerSMTPIdentityCheck.isEnabled(configurationController);
+        // Before the mail session is first created below, which is when the flag is read
+        ServerSMTPIdentityCheck.apply(email, encryption, checkServerIdentityEnabled);
+
         email.getMailSession().getProperties().setProperty("mail.smtp.ssl.protocols", protocols);
         email.getMailSession().getProperties().setProperty("mail.smtp.ssl.ciphersuites", cipherSuites);
         if ("OAUTH".equals(authType)) {
