@@ -78,7 +78,7 @@ the same license terms.
 	DcmRcv and DcmSnd were modified to allow overriding of the network
 	connections.
 
-	HAPI 2.3 (source code can be downloaded at: 
+	HAPI 2.6.0 (source code can be downloaded at: 
 	https://github.com/hapifhir/hapi-hl7v2)
 
 	Javassist 3.26.0 and 3.30.2 (source code can be downloaded at:
