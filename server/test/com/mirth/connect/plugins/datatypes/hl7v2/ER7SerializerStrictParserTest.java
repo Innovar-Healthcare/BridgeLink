@@ -109,22 +109,34 @@ public class ER7SerializerStrictParserTest {
         assertTrue("toXML with validation must still parse a message whose DOCTYPE has only an internal subset, got: " + encoded, encoded.contains("<XPN.1>DOE</XPN.1>"));
     }
 
+    /*
+     * Accepted change from HAPI 2.3 to 2.6.0 (IRT-1803): the hardened XML reader no longer
+     * expands an entity declared in the message's own DOCTYPE, so the field it fills comes out
+     * empty. On 2.3 the value reached the message.
+     */
     @Test
-    public void inlineEntityValueReachesMessage() throws Exception {
+    public void inlineEntityValueIsNotExpanded() throws Exception {
         String xml = adtMessage("<!ENTITY family \"INLINEFAMILY\">", "&family;");
 
         String er7 = strictSerializer(false).fromXML(xml);
-        assertTrue("fromXML must carry an internal entity's value into the message, got: " + er7, er7.contains("|INLINEFAMILY^JANE\r"));
+        assertTrue("fromXML must leave an internal entity's field empty, got: " + er7, er7.contains("|^JANE\r"));
+        assertFalse("fromXML must not expand an internal entity, got: " + er7, er7.contains("INLINEFAMILY"));
 
         String encoded = strictSerializer(true).toXML(xml);
-        assertTrue("toXML with validation must carry an internal entity's value into the message, got: " + encoded, encoded.contains("<XPN.1>INLINEFAMILY</XPN.1>"));
+        assertTrue("toXML with validation must still parse the message, got: " + encoded, encoded.contains("<XPN.2>JANE</XPN.2>"));
+        assertFalse("toXML with validation must not expand an internal entity, got: " + encoded, encoded.contains("INLINEFAMILY"));
     }
 
     /*
-     * The ordinary-message fixtures in server/tests/ were captured from the library this repo
-     * ships today. Between them they cover a repeated field, the five escaped delimiters, the
-     * \X0D\ and \.br\ line break escapes, and NTE.3 and OBX.5 values with leading spaces in XML
-     * input. HAPI's v2.7 structures have no ORM_O01, so the 2.7 message is an OML^O21.
+     * The ordinary-message fixtures in server/tests/ were captured from HAPI 2.3, the library
+     * this repo shipped before IRT-1803. Between them they cover a repeated field, the five
+     * escaped delimiters, the \X0D\ and \.br\ line break escapes, and NTE.3 and OBX.5 values with
+     * leading spaces in XML input. HAPI's v2.7 structures have no ORM_O01, so the 2.7 message is
+     * an OML^O21.
+     *
+     * One expected output differs from 2.3, an accepted HAPI 2.6.0 change (IRT-1803): in
+     * v251-oru-r01-output.txt, a carriage return inside OBX.5 is written as the \X000d\ escape;
+     * 2.3 wrote it raw, which split the segment in two.
      */
 
     @Test
