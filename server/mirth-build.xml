@@ -11,15 +11,16 @@
 		     already-set property); this local self-gate additionally sets it for a bare local
 		     JDK-17 invocation of this file. value/else give it a definite true/false always,
 		     which the derived exclude-list condition below needs (istrue errors on a truly
-		     unset property). server.derby.test.excludes carries the two empirically-finalized
-		     (24-03-SUMMARY.md) server test classes that load embedded Derby directly
-		     (MapUtilTest, DefaultUserControllerTest - both under com/mirth/connect/server/**,
+		     unset property). server.derby.test.excludes carries the server test classes that load
+		     embedded Derby directly: MapUtilTest and DefaultUserControllerTest, empirically
+		     finalized in 24-03-SUMMARY.md, and EventSearchDerbyTest (all three under
+		     com/mirth/connect/server/**,
 		     so only test-run and test-run-group-a actually collect them; test-run-group-b
 		     already excludes all of com/mirth/connect/server/** via server.shard.pattern). -->
 		<condition property="exclude.derby.tests" value="true" else="false">
 			<equals arg1="${ant.java.version}" arg2="17" />
 		</condition>
-		<condition property="server.derby.test.excludes" value="**/MapUtilTest.class,**/DefaultUserControllerTest.class" else="">
+		<condition property="server.derby.test.excludes" value="**/MapUtilTest.class,**/DefaultUserControllerTest.class,**/EventSearchDerbyTest.class" else="">
 			<istrue value="${exclude.derby.tests}" />
 		</condition>
 	</target>
