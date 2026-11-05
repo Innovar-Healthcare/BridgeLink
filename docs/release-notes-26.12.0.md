@@ -126,3 +126,35 @@ certificate lists, or turn the check off.
 
 The desktop Administrator has no control for this setting, and saving its settings leaves
 the setting as it is.
+
+## Upgrade - HL7 v2 Strict Parser No Longer Reads Outside Files Named in an XML Message (IRT-1803)
+
+BridgeLink 26.12.0 ships version 2.6.0 of HAPI, the HL7 library the HL7 v2 data type
+uses when "Use Strict Parser" is turned on, in place of version 2.3. It ships on the
+server and in the desktop Administrator. Version 2.3 followed every external entity
+and external DTD named in an XML message, so a message could make the server read a
+local file into the message or call another machine on its network. Version 2.6.0
+does not follow them. A message whose DOCTYPE declares only inline content still
+parses.
+
+This affects only HL7 v2 channels with "Use Strict Parser" turned on, which is off by
+default, and only for messages that arrive as XML or are converted from XML. Channels
+using the default parser are unchanged; it already refused any DOCTYPE.
+
+Two other changes in the output of a strict-parser channel come with the new library:
+
+- A carriage return inside a field is now written as the escape `\X000d\` when XML is
+  converted to pipe-delimited HL7. Version 2.3 wrote it raw, which split the segment in
+  two at that point.
+- An entity declared inside the message's own DOCTYPE is no longer filled in. The
+  field that uses it comes out empty.
+
+Symptom: a field that held a value from an outside file, an outside DTD or an inline
+entity is empty after the upgrade. A field that held a carriage return now carries
+`\X000d\`, and the extra segment version 2.3 split off at that point is gone; a
+destination that read the text after the line break as its own segment sees it inside
+the field instead.
+
+Fix: send the value in the message itself rather than through an entity. A destination
+that needs the line break back can unescape `\X000d\`. There is no setting to restore
+the previous behaviour.
