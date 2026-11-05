@@ -11,18 +11,26 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import org.apache.commons.io.FileUtils;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import com.mirth.connect.model.datatype.SerializerProperties;
+import com.sun.net.httpserver.HttpServer;
 import com.mirth.connect.model.util.DefaultMetaData;
 
 /**
@@ -56,6 +64,8 @@ public class ER7SerializerStrictParserTest {
 
     private String sentinel;
     private File sentinelFile;
+    private HttpServer lookupServer;
+    private final List<String> lookupRequests = Collections.synchronizedList(new ArrayList<>());
 
     @Before
     public void createSentinelFile() throws Exception {
@@ -96,6 +106,35 @@ public class ER7SerializerStrictParserTest {
 
         assertSentinelNeverAppears(() -> strictSerializer(false).fromXML(xml));
         assertSentinelNeverAppears(() -> strictSerializer(true).toXML(xml));
+    }
+
+    @After
+    public void stopLookupServer() {
+        if (lookupServer != null) {
+            lookupServer.stop(0);
+        }
+    }
+
+    /*
+     * The tests above prove an outside file's content never reaches the message. That alone
+     * would not notice a parser that still fetched the outside address but dropped what it got,
+     * which HAPI 2.6.0 would do because it does not expand entity references. A fetch that never
+     * shows in the message is still a request the sender chose, so this test serves each outside
+     * reference from a local listener and asserts nothing ever asked it for anything.
+     */
+    @Test
+    public void outsideAddressesAreNeverRequested() throws Exception {
+        String base = startLookupServer();
+        String entity = adtMessage("<!ENTITY xxe SYSTEM \"" + base + "entity\">", "&xxe;");
+        String dtd = "<!DOCTYPE ADT_A01 SYSTEM \"" + base + "dtd\" [" + NAMESPACE_GUARD + "]>\n" + adtBody("&xxe;");
+        String parameter = adtMessage("<!ENTITY % ext SYSTEM \"" + base + "parameter\">%ext;", "&xxe;");
+
+        for (String xml : new String[] { entity, dtd, parameter }) {
+            callIgnoringErrors(() -> strictSerializer(false).fromXML(xml));
+            callIgnoringErrors(() -> strictSerializer(true).toXML(xml));
+        }
+
+        assertEquals("the parser requested an outside address named in the message", Collections.emptyList(), lookupRequests);
     }
 
     @Test
@@ -229,6 +268,32 @@ public class ER7SerializerStrictParserTest {
             for (Throwable t = e; t != null; t = t.getCause()) {
                 assertFalse("the outside file's content was read into an error: " + t, String.valueOf(t.getMessage()).contains(sentinel));
             }
+        }
+    }
+
+    /**
+     * Starts a listener on the loopback address that records every request and answers each with
+     * a declaration of the entity the payloads use, so a parser that did fetch would carry on.
+     */
+    private String startLookupServer() throws Exception {
+        byte[] declaration = "<!ENTITY xxe \"fetched\">".getBytes(StandardCharsets.UTF_8);
+        lookupServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        lookupServer.createContext("/", exchange -> {
+            lookupRequests.add(exchange.getRequestURI().toString());
+            exchange.sendResponseHeaders(200, declaration.length);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write(declaration);
+            }
+        });
+        lookupServer.start();
+        return "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" + lookupServer.getAddress().getPort() + "/";
+    }
+
+    private static void callIgnoringErrors(Callable<String> call) {
+        try {
+            call.call();
+        } catch (Exception e) {
+            // Rejecting the message is fine; only a request to the listener fails the test.
         }
     }
 
