@@ -13,14 +13,14 @@
 		     which the derived exclude-list condition below needs (istrue errors on a truly
 		     unset property). server.derby.test.excludes carries the server test classes that load
 		     embedded Derby directly: MapUtilTest and DefaultUserControllerTest, empirically
-		     finalized in 24-03-SUMMARY.md, and EventSearchDerbyTest (all three under
+		     finalized in 24-03-SUMMARY.md, EventSearchDerbyTest and AdminSeedDerbyTest (all four under
 		     com/mirth/connect/server/**,
 		     so only test-run and test-run-group-a actually collect them; test-run-group-b
 		     already excludes all of com/mirth/connect/server/** via server.shard.pattern). -->
 		<condition property="exclude.derby.tests" value="true" else="false">
 			<equals arg1="${ant.java.version}" arg2="17" />
 		</condition>
-		<condition property="server.derby.test.excludes" value="**/MapUtilTest.class,**/DefaultUserControllerTest.class,**/EventSearchDerbyTest.class" else="">
+		<condition property="server.derby.test.excludes" value="**/MapUtilTest.class,**/DefaultUserControllerTest.class,**/EventSearchDerbyTest.class,**/AdminSeedDerbyTest.class" else="">
 			<istrue value="${exclude.derby.tests}" />
 		</condition>
 	</target>
