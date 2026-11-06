@@ -8,7 +8,9 @@ package com.mirth.connect.plugins.datatypes.hl7v2;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.OutputStream;
@@ -23,6 +25,13 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import org.apache.commons.io.FileUtils;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -66,12 +75,32 @@ public class ER7SerializerStrictParserTest {
     private File sentinelFile;
     private HttpServer lookupServer;
     private final List<String> lookupRequests = Collections.synchronizedList(new ArrayList<>());
+    private CapturingAppender serializerLog;
+    private Logger serializerLogger;
+    private Level serializerLoggerLevel;
 
     @Before
     public void createSentinelFile() throws Exception {
         sentinel = "XXESENTINEL" + UUID.randomUUID().toString().replace("-", "");
         sentinelFile = temporaryFolder.newFile("strict-parser-sentinel.txt");
         FileUtils.writeStringToFile(sentinelFile, sentinel, StandardCharsets.UTF_8);
+    }
+
+    /*
+     * Captures what the serializer writes to its own logger, which is the line that reaches
+     * mirth.log. The level is lowered to ERROR at most so the metadata error line is always
+     * captured, whatever the test run's log configuration says.
+     */
+    @Before
+    public void captureSerializerLog() {
+        serializerLog = new CapturingAppender();
+        serializerLog.start();
+        serializerLogger = ((LoggerContext) LogManager.getContext(false)).getLogger(ER7Serializer.class.getName());
+        serializerLoggerLevel = serializerLogger.getLevel();
+        if (!serializerLoggerLevel.isLessSpecificThan(Level.ERROR)) {
+            serializerLogger.setLevel(Level.ERROR);
+        }
+        serializerLogger.addAppender(serializerLog);
     }
 
     @Test
@@ -112,6 +141,17 @@ public class ER7SerializerStrictParserTest {
     public void stopLookupServer() {
         if (lookupServer != null) {
             lookupServer.stop(0);
+        }
+    }
+
+    @After
+    public void stopCapturingSerializerLog() {
+        if (serializerLogger != null) {
+            serializerLogger.removeAppender(serializerLog);
+            serializerLogger.setLevel(serializerLoggerLevel);
+        }
+        if (serializerLog != null) {
+            serializerLog.stop();
         }
     }
 
@@ -211,17 +251,74 @@ public class ER7SerializerStrictParserTest {
 
     @Test
     public void strictMetadataUnchanged() throws Exception {
-        ER7Serializer serializer = strictSerializer(false);
+        for (boolean validation : new boolean[] { false, true }) {
+            ER7Serializer serializer = strictSerializer(validation);
 
-        Map<String, Object> v23 = serializer.getMetaDataFromMessage(readEr7("v23-adt-a01-input.txt"));
-        assertEquals("TESTFAC", v23.get(DefaultMetaData.SOURCE_VARIABLE_MAPPING));
-        assertEquals("ADT-A01", v23.get(DefaultMetaData.TYPE_VARIABLE_MAPPING));
-        assertEquals("2.3", v23.get(DefaultMetaData.VERSION_VARIABLE_MAPPING));
+            Map<String, Object> v23 = serializer.getMetaDataFromMessage(readEr7("v23-adt-a01-input.txt"));
+            assertEquals("v23 source, strict validation " + validation, "TESTFAC", v23.get(DefaultMetaData.SOURCE_VARIABLE_MAPPING));
+            assertEquals("v23 type, strict validation " + validation, "ADT-A01", v23.get(DefaultMetaData.TYPE_VARIABLE_MAPPING));
+            assertEquals("v23 version, strict validation " + validation, "2.3", v23.get(DefaultMetaData.VERSION_VARIABLE_MAPPING));
 
-        Map<String, Object> v251 = serializer.getMetaDataFromMessage(readEr7("v251-oru-r01-input.txt"));
-        assertEquals("TESTFAC", v251.get(DefaultMetaData.SOURCE_VARIABLE_MAPPING));
-        assertEquals("ORU-R01", v251.get(DefaultMetaData.TYPE_VARIABLE_MAPPING));
-        assertEquals("2.5.1", v251.get(DefaultMetaData.VERSION_VARIABLE_MAPPING));
+            Map<String, Object> v251 = serializer.getMetaDataFromMessage(readEr7("v251-oru-r01-input.txt"));
+            assertEquals("v251 source, strict validation " + validation, "TESTFAC", v251.get(DefaultMetaData.SOURCE_VARIABLE_MAPPING));
+            assertEquals("v251 type, strict validation " + validation, "ORU-R01", v251.get(DefaultMetaData.TYPE_VARIABLE_MAPPING));
+            assertEquals("v251 version, strict validation " + validation, "2.5.1", v251.get(DefaultMetaData.VERSION_VARIABLE_MAPPING));
+        }
+
+        assertEquals("valid messages must not write a metadata error to the log", Collections.emptyList(), serializerLog.messages());
+    }
+
+    /*
+     * The strict metadata path used to hand XML to the pipe parser, which rejected it with a log
+     * line quoting the first 50 characters of the message. It now recognises XML the way toXML
+     * does and leaves the metadata empty, with nothing logged.
+     */
+    @Test
+    public void xmlMessageOnStrictMetadataPathIsSkippedWithoutLogging() throws Exception {
+        String family = "INVENTEDFAMILY" + randomSuffix();
+        String xml = adtBody(family);
+
+        for (boolean validation : new boolean[] { false, true }) {
+            for (String message : new String[] { xml, "  \r\n " + xml }) {
+                Map<String, Object> metaData = strictSerializer(validation).getMetaDataFromMessage(message);
+                assertEquals("an XML message must get no metadata on the strict path, strict validation " + validation, Collections.emptyMap(), metaData);
+            }
+        }
+
+        assertEquals("an XML message on the strict path must not write anything to the log", Collections.emptyList(), serializerLog.messages());
+    }
+
+    /*
+     * A pipe message whose date of birth fails strict validation. HAPI's error text quotes the
+     * rejected value, so the metadata error line must carry neither that text nor the exception.
+     */
+    @Test
+    public void metadataErrorForInvalidPipeMessageDoesNotLogRejectedValue() throws Exception {
+        String rejected = "INVENTEDDOB" + randomSuffix();
+        String message = readEr7("v23-adt-a01-input.txt").replace("|19800101|", "|" + rejected + "|");
+        assertTrue("the fixture's date of birth was not replaced", message.contains(rejected));
+
+        assertLibraryQuotes(rejected, () -> strictSerializer(true).toXML(message));
+
+        strictSerializer(true).getMetaDataFromMessage(message);
+
+        assertOneMetadataErrorWithout(rejected);
+    }
+
+    /*
+     * Text that is not HL7 at all. HAPI's error text quotes the first 50 characters of the
+     * message, so the metadata error line must carry neither that text nor the exception.
+     */
+    @Test
+    public void metadataErrorForNonHl7TextDoesNotLogMessageStart() throws Exception {
+        String start = "INVENTEDTEXT" + randomSuffix();
+        String message = start + " is invented filler that is not an HL7 message at all";
+
+        assertLibraryQuotes(start, () -> strictSerializer(false).toXML(message));
+
+        strictSerializer(false).getMetaDataFromMessage(message);
+
+        assertOneMetadataErrorWithout(start);
     }
 
     /**
@@ -287,6 +384,79 @@ public class ER7SerializerStrictParserTest {
         });
         lookupServer.start();
         return "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" + lookupServer.getAddress().getPort() + "/";
+    }
+
+    /**
+     * Proves the leak tests exercise a path that really carries the value: the same message
+     * through toXML must fail with the value somewhere along the exception's cause chain. Without
+     * this, a test could pass because HAPI happened not to reject or not to quote the value.
+     */
+    private static void assertLibraryQuotes(String value, Callable<String> call) {
+        try {
+            call.call();
+        } catch (Exception e) {
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (String.valueOf(t.getMessage()).contains(value)) {
+                    return;
+                }
+            }
+            fail("HAPI rejected the message without quoting the invented value, so this test checks nothing: " + e);
+        }
+        fail("HAPI accepted the message, so this test checks nothing");
+    }
+
+    /**
+     * Exactly one metadata error line, and no captured event carries the value in its message or
+     * in any exception's message, nor carries an exception at all.
+     */
+    private void assertOneMetadataErrorWithout(String value) {
+        List<LogEvent> events = serializerLog.events();
+        assertEquals("a failed metadata read must write exactly one line: " + serializerLog.messages(), 1, events.size());
+        LogEvent event = events.get(0);
+        assertEquals(Level.ERROR, event.getLevel());
+        String text = event.getMessage().getFormattedMessage();
+        assertTrue("unexpected metadata error line: " + text, text.startsWith("Error populating ER7 metadata"));
+
+        for (LogEvent each : events) {
+            assertFalse("the log line carried message content: " + each.getMessage().getFormattedMessage(), each.getMessage().getFormattedMessage().contains(value));
+            for (Throwable t = each.getThrown(); t != null; t = t.getCause()) {
+                assertFalse("the logged exception carried message content: " + t, String.valueOf(t.getMessage()).contains(value));
+            }
+            assertNull("the log line must not carry the exception, whose text can quote the message", each.getThrown());
+        }
+    }
+
+    private static String randomSuffix() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    }
+
+    /** Records every event logged to the logger it is attached to. */
+    private static class CapturingAppender extends AbstractAppender {
+
+        private final List<LogEvent> events = Collections.synchronizedList(new ArrayList<>());
+
+        CapturingAppender() {
+            super("ER7SerializerStrictParserTestAppender", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(LogEvent event) {
+            events.add(event.toImmutable());
+        }
+
+        List<LogEvent> events() {
+            synchronized (events) {
+                return new ArrayList<>(events);
+            }
+        }
+
+        List<String> messages() {
+            List<String> messages = new ArrayList<>();
+            for (LogEvent event : events()) {
+                messages.add(event.getMessage().getFormattedMessage());
+            }
+            return messages;
+        }
     }
 
     private static void callIgnoringErrors(Callable<String> call) {
