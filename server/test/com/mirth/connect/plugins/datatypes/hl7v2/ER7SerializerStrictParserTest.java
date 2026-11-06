@@ -97,10 +97,11 @@ public class ER7SerializerStrictParserTest {
         serializerLog.start();
         serializerLogger = ((LoggerContext) LogManager.getContext(false)).getLogger(ER7Serializer.class.getName());
         serializerLoggerLevel = serializerLogger.getLevel();
+        // Attach first: the first attach rebuilds the logger from its configuration, which would drop a level set before it
+        serializerLogger.addAppender(serializerLog);
         if (!serializerLoggerLevel.isLessSpecificThan(Level.ERROR)) {
             serializerLogger.setLevel(Level.ERROR);
         }
-        serializerLogger.addAppender(serializerLog);
     }
 
     @Test
