@@ -158,3 +158,19 @@ the field instead.
 Fix: send the value in the message itself rather than through an entity. A destination
 that needs the line break back can unescape `\X000d\`. There is no setting to restore
 the previous behaviour.
+
+## Fix - HL7 v2 Strict Parser No Longer Writes Message Text to the Server Log
+
+On HL7 v2 channels with "Use Strict Parser" turned on, BridgeLink reads each message's
+sender, message type and HL7 version as it arrives. When it could not read them, it
+wrote an error to the server log that quoted part of the message: the first 50
+characters of text that was not HL7, or the rejected value of a field that failed the
+strict checks, such as a malformed date of birth. Messages that arrive as XML always
+hit this, once per message on each connector.
+
+In 26.12.0 that error line says only that the read failed, the kind of error and,
+where known, the segment and field it failed at. It no longer carries any part of the
+message. XML messages on these channels no longer write this error at all; their
+sender, type and version stay empty, as before.
+
+Channels using the default parser read these values the same way as before.
