@@ -170,7 +170,7 @@ hit this, once per message on each connector.
 
 In 26.12.0 that error line says only that the read failed, the kind of error and,
 where known, the segment and field it failed at. It no longer carries any part of the
-message. XML messages on these channels no longer write an error at all; their sender,
-type and version stay empty, as before.
+message. XML messages on these channels no longer write this error at all; their
+sender, type and version stay empty, as before.
 
 Channels using the default parser read these values the same way as before.
