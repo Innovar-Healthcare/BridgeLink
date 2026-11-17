@@ -1893,9 +1893,12 @@ scan_mirth_log() {
 
 # ---------------------------------------------------------------------------
 # Stage: postgres driver-error signature scan (26.8-02, D-07/D-08): a targeted,
-# DB_TYPE=postgres-gated positive scan of mirth.log for the verified pgjdbc
-# failure literals (extracted from postgresql-42.7.12.jar / pgjdbc protocol
-# strings). A clean boot must contain NONE of these; a break-proof run
+# DB_TYPE=postgres-gated positive scan of mirth.log for postgres driver and
+# auth failure literals. "SCRAM" and "Connection to ... refused" are pgjdbc's
+# own messages (re-checked present in postgresql-42.7.14.jar, IRT-2832);
+# "password authentication failed" is the PostgreSQL server's, and "No suitable
+# driver" and the ClassNotFoundException are the JDK's, so none of the five
+# depends on the driver version. A clean boot must contain NONE of these; a break-proof run
 # (deliberately-absent driver, bad creds, or unreachable DB) is expected to
 # match exactly one. Mirrors MssqlJdbcParamsTest.mirthLogContainsCertValidationFailure()'s
 # positive line-scan idiom (no new curl-pipe-grep pipeline, Pitfall 3).

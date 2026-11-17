@@ -28,7 +28,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.Velocity;
+import org.apache.velocity.runtime.RuntimeConstants;
 import org.apache.velocity.tools.generic.DateTool;
+import org.slf4j.LoggerFactory;
 
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
 import com.mirth.connect.donkey.model.message.Message;
@@ -47,6 +49,15 @@ public class ValueReplacer {
     	Properties props = new Properties();
     	props.put(Velocity.PARSER_HYPHEN_ALLOWED, true);
     	
+        /*
+         * One logger instance for Velocity (IRT-2832). Without it, every node of every template
+         * Velocity parses asks SLF4J for the "org.apache.velocity.rendering" logger, and the
+         * log4j-slf4j2-impl bridge walks the call stack on each of those lookups. Templates are
+         * parsed on every evaluate, so that cost was paid per message for every connector property
+         * holding a ${...} value. Rendering keeps the same logger name, so its level is unchanged.
+         */
+        Velocity.setProperty(RuntimeConstants.RUNTIME_LOG_INSTANCE,
+                LoggerFactory.getLogger(RuntimeConstants.DEFAULT_RUNTIME_LOG_NAME + ".rendering"));
         Velocity.init(props);
     }
 

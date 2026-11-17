@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.velocity.VelocityContext;
+import org.apache.velocity.runtime.RuntimeConstants;
+import org.apache.velocity.runtime.RuntimeSingleton;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -122,6 +124,21 @@ public class ValueReplacerTest {
         list = replacedMap.get("$velocityKeyUnknown2");
         assertEquals(1, list.size());
         assertTrue(list.contains("$velocityUnknown2"));
+    }
+
+    @Test
+    public void testVelocityUsesOneLoggerInstance() {
+        // IRT-2832: Velocity gets one logger at init, so parsing a template does not ask SLF4J for a
+        // logger on every node. Rendering keeps its logger name.
+        Object instance = RuntimeSingleton.getRuntimeServices().getProperty(RuntimeConstants.RUNTIME_LOG_INSTANCE);
+        assertTrue(instance instanceof org.slf4j.Logger);
+        assertEquals("org.apache.velocity.rendering", ((org.slf4j.Logger) instance).getName());
+        assertTrue(RuntimeSingleton.getRuntimeServices().getLog("rendering") == instance);
+
+        Map<String, Object> values = new HashMap<String, Object>();
+        values.put("host", "receiver");
+        values.put("some-key", "hyphen");
+        assertEquals("receiver:7000 hyphen", replacer.replaceValues("${host}:7000 ${some-key}", values));
     }
 
     private class TestValueReplacer extends ValueReplacer {
