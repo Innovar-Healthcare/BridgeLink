@@ -159,6 +159,27 @@ public class PropertiesConfigurationUtilTest {
         }
     }
 
+    /**
+     * Prefixed variables such as {@code ${sys:...}} and {@code ${env:...}} resolve through
+     * commons-text lookups. Since commons-configuration2 2.14.0 that path calls
+     * {@code StringLookup.apply(String)}, which commons-text added in 1.14.0, so a newer
+     * commons-configuration2 paired with an older commons-text throws NoSuchMethodError here.
+     */
+    @Test
+    public void testPrefixedLookupResolves() throws Exception {
+        String key = "bridgelink.test." + UUID.randomUUID();
+        System.setProperty(key, "fromSystem");
+        File file = new File(UUID.randomUUID().toString());
+        try {
+            FileUtils.writeStringToFile(file, "sys.value = ${sys:" + key + "}\n", "UTF-8");
+            PropertiesConfiguration config = PropertiesConfigurationUtil.create(file);
+            assertEquals("fromSystem", config.getString("sys.value"));
+        } finally {
+            System.clearProperty(key);
+            file.delete();
+        }
+    }
+
     @Test
     public void testCreateReloadingBuilderCommaDelimited() throws Exception {
         File file = new File(UUID.randomUUID().toString());

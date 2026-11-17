@@ -45,7 +45,8 @@ already-built distribution elsewhere.
     </target>
 
     <path id="borrowed.classpath">
-        <!-- javax.mail (SMTP stub — NEVER jakarta.mail, Pitfall 5), javax.json (RestClient's
+        <!-- javax.mail API (SMTP stub; the shipped com.sun.mail:jakarta.mail 1.6.x jar is the
+             only mail jar — never add GreenMail's transitive copy, Pitfall 5), javax.json (RestClient's
              statuses/statistics response parsing), activation, annotation-api, etc. -->
         <fileset dir="${smoke.setup.dir}/server-lib/javax" includes="*.jar" />
 

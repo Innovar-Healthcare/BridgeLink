@@ -3,7 +3,7 @@
 # Boot/teardown orchestrator for the NET-01/02/05 end-to-end smoke harness (IRT-1491).
 #
 # Launches the real assembled BridgeLink distribution (server/setup/) directly on the
-# runner JVM (D-01), with embedded Derby, ephemeral ports, and an auto-generated
+# runner JVM (D-01), with embedded Derby, per-run random ports, and an auto-generated
 # keystore, health-checks it over HTTPS, then tears down cleanly (D-03/D-04).
 #
 # Structured in named stages (preflight -> ports -> patch_properties -> launch_server ->
@@ -341,22 +341,87 @@ detect_pr177_presence() {
 }
 
 # ---------------------------------------------------------------------------
-# Stage: allocate_ports — bind-port-0 helper, ALL ports up front (Pitfall 8:
-# randomize base per run, avoid TOCTOU by allocating everything before launch)
+# Stage: allocate_ports — ALL ports up front (Pitfall 8: randomize base per run, avoid
+# TOCTOU by allocating everything before launch), drawn from OUTSIDE the kernel's
+# ephemeral range and never handed out twice in one run.
+#
+# This used to bind port 0, read the number and close the socket. Closing releases the
+# port, so nothing was reserved: the kernel could return the same number to the next
+# bind-0 (two fixtures got one port — HTTP_LARGE == HTTP_ERROR500, and HTTP_BINARY ==
+# SFTP_MODERN_PORT, each failing a channel deploy with "Failed to bind to /127.0.0.1:N"),
+# and any outgoing connection the server, a container or curl opened before deploy could
+# be assigned it too, since bind-0 draws from the same ephemeral range. Now each port is
+# a random pick below or above that range, probed free, and recorded in PORT_LEDGER.
+# free_port runs in a $(...) subshell, so the ledger has to be a file, not a variable.
 # ---------------------------------------------------------------------------
+PORT_LEDGER="$(mktemp)"
+
 free_port() {
-    python3 - <<'PYEOF'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
+    python3 - "${PORT_LEDGER}" <<'PYEOF'
+import random, socket, subprocess, sys
+
+ledger = sys.argv[1]
+with open(ledger) as f:
+    taken = {int(line) for line in f if line.strip()}
+
+def ephemeral_range():
+    try:
+        with open("/proc/sys/net/ipv4/ip_local_port_range") as f:   # Linux
+            lo, hi = f.read().split()
+            return int(lo), int(hi)
+    except OSError:
+        pass
+    try:                                                             # macOS / BSD
+        out = subprocess.run(
+            ["sysctl", "-n", "net.inet.ip.portrange.first", "net.inet.ip.portrange.last"],
+            capture_output=True, text=True, check=True).stdout.split()
+        return int(out[0]), int(out[1])
+    except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
+        # Unknown platform: the union of the Linux (32768-60999) and IANA/macOS
+        # (49152-65535) defaults, so the pick stays clear of either.
+        return 32768, 65535
+
+# 10000 keeps clear of the well-known and common service ports (5432, 8080, 8443...).
+FLOOR, CEIL = 10000, 65535
+eph_lo, eph_hi = ephemeral_range()
+pool = [p for p in range(FLOOR, CEIL + 1) if not (eph_lo <= p <= eph_hi)]
+if len(pool) < 1000:
+    if not taken:  # once per run, not once per port
+        print(f"free_port: WARNING ephemeral range {eph_lo}-{eph_hi} leaves {len(pool)} ports "
+              f"outside it; allocating from {FLOOR}-{CEIL}, so a port can still collide with "
+              f"an outgoing connection", file=sys.stderr)
+    pool = list(range(FLOOR, CEIL + 1))
+
+def is_free(port):
+    # Wildcard and loopback both, without SO_REUSEADDR: a wildcard bind fails if anything
+    # holds the port on any address, and the loopback bind is the one the listeners make.
+    for host in ("0.0.0.0", "127.0.0.1"):
+        s = socket.socket()
+        try:
+            s.bind((host, port))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+rng = random.SystemRandom()
+for _ in range(500):
+    port = rng.choice(pool)
+    if port not in taken and is_free(port):
+        with open(ledger, "a") as f:
+            f.write(f"{port}\n")
+        print(port)
+        sys.exit(0)
+print(f"free_port: no free port found outside ephemeral range {eph_lo}-{eph_hi} "
+      f"after 500 tries ({len(taken)} already allocated this run)", file=sys.stderr)
+sys.exit(1)
 PYEOF
 }
 
 allocate_ports() {
     hr
-    info "Allocating ephemeral ports..."
+    info "Allocating ports (outside the ephemeral range)..."
     HTTP_PORT=$(free_port)
     HTTPS_PORT=$(free_port)
     # Reserved for later plans (channel listeners / endpoint stubs) — allocated now so
@@ -1937,6 +2002,8 @@ cleanup() {
         rm -f "${COOKIE_JAR}"
         info "Deleted REST session cookie jar"
     fi
+
+    rm -f "${PORT_LEDGER}"
 
     if [[ -f "${MIRTH_PROPS_BAK}" ]]; then
         mv "${MIRTH_PROPS_BAK}" "${MIRTH_PROPS}"

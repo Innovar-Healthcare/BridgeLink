@@ -184,6 +184,16 @@ public class UserServlet extends MirthServlet implements UserServletInterface {
                     if (validUser == null) {
                         loginStatus = new LoginStatus(LoginStatus.Status.FAIL, "Could not find a valid user with username: " + username);
                     } else {
+                        /*
+                         * Issue a new session ID now that the caller is authenticated. Without
+                         * this, a session ID that was obtained or planted before login becomes an
+                         * authenticated session for whoever logs in while holding it. Only the ID
+                         * changes: the session and its attributes are kept, so the session
+                         * reference above stays valid. This must happen before the user is
+                         * written to the session. See IRT-1819.
+                         */
+                        request.changeSessionId();
+
                         // set the sessions attributes
                         session.setAttribute(SESSION_USER, validUser.getId());
                         session.setAttribute(SESSION_AUTHORIZED, true);

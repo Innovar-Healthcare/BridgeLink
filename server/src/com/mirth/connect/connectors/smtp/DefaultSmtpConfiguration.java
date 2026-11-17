@@ -18,6 +18,7 @@ import com.mirth.connect.donkey.model.channel.ConnectorProperties;
 import com.mirth.connect.donkey.server.channel.Connector;
 import com.mirth.connect.server.controllers.ConfigurationController;
 import com.mirth.connect.server.controllers.ControllerFactory;
+import com.mirth.connect.server.util.ServerSMTPIdentityCheck;
 import com.mirth.connect.util.MirthSSLUtil;
 
 public class DefaultSmtpConfiguration implements SmtpConfiguration {
@@ -42,6 +43,9 @@ public class DefaultSmtpConfiguration implements SmtpConfiguration {
         } else if ("TLS".equalsIgnoreCase(props.getEncryption())) {
             email.setStartTLSEnabled(true);
         }
+
+        // Read on every send, so a change to the setting applies to the next message
+        ServerSMTPIdentityCheck.apply(email, props.getEncryption(), ServerSMTPIdentityCheck.isEnabled(configurationController));
     }
 
     @Override

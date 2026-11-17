@@ -433,8 +433,10 @@ client and CLI libraries.
   `digest.iterations` first if every administrator is suddenly locked
   out after this upgrade. Before upgrading, add
   `-Dorg.bouncycastle.pbe.max_iteration_count` set to at least its
-  `digest.iterations` value to the server's JVM options file
-  (`mcservice-java9+.vmoptions`). Do not lower `digest.iterations` as
+  `digest.iterations` value to the JVM options file the server's
+  launcher reads: `blservice.vmoptions` when BridgeLink runs as a
+  service, or `blserver.vmoptions` when it is started with the
+  `blserver` console launcher. Do not lower `digest.iterations` as
   a fix: stored password hashes do not record their iteration count,
   so lowering it makes every existing password fail to verify.
   Raising the cap also widens the bound CVE-2026-17508 places on

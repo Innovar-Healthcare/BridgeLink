@@ -34,9 +34,11 @@ import com.mirth.connect.model.util.DefaultMetaData;
 import com.mirth.connect.util.ErrorMessageBuilder;
 import com.mirth.connect.util.StringUtil;
 
+import ca.uhn.hl7v2.AbstractHL7Exception;
 import ca.uhn.hl7v2.DefaultHapiContext;
 import ca.uhn.hl7v2.HL7Exception;
 import ca.uhn.hl7v2.HapiContext;
+import ca.uhn.hl7v2.Location;
 import ca.uhn.hl7v2.model.Message;
 import ca.uhn.hl7v2.parser.DefaultXMLParser;
 import ca.uhn.hl7v2.parser.ParserConfiguration;
@@ -330,19 +332,26 @@ public class ER7Serializer implements IMessageSerializer {
     public void populateMetaData(String message, Map<String, Object> map) {
         try {
             if (serializationProperties.isUseStrictParser()) {
-                Message hapiMessage = serializationPipeParser.parse(message.trim());
+                String trimmed = message.trim();
+
+                // An XML message has no pipe-delimited header to read, so leave its metadata empty rather than fail to parse it
+                if (trimmed.length() > 0 && trimmed.charAt(0) == '<') {
+                    return;
+                }
+
+                Message hapiMessage = serializationPipeParser.parse(trimmed);
                 Terser terser = new Terser(hapiMessage);
 
                 try {
                     map.put(DefaultMetaData.SOURCE_VARIABLE_MAPPING, (Object) terser.get("/MSH-4-1"));
                 } catch (HL7Exception e) {
-                    logger.error("Error populating ER7 metadata.", e);
+                    logMetaDataError(e);
                 }
 
                 try {
                     map.put(DefaultMetaData.TYPE_VARIABLE_MAPPING, terser.get("/MSH-9-1") + "-" + terser.get("/MSH-9-2"));
                 } catch (HL7Exception e) {
-                    logger.error("Error populating ER7 metadata.", e);
+                    logMetaDataError(e);
                 }
 
                 map.put(DefaultMetaData.VERSION_VARIABLE_MAPPING, hapiMessage.getVersion());
@@ -441,8 +450,35 @@ public class ER7Serializer implements IMessageSerializer {
                 }
             }
         } catch (Exception e) {
-            logger.error("Error populating ER7 metadata.", e);
+            logMetaDataError(e);
         }
+    }
+
+    /*
+     * Logs a metadata failure as a fixed sentence, the exception's type and, when HAPI knows it, the
+     * segment and field it failed at. Never the exception's text or the exception itself: HAPI's
+     * messages quote message content, such as a rejected field value or the start of the message.
+     */
+    private void logMetaDataError(Exception e) {
+        StringBuilder line = new StringBuilder("Error populating ER7 metadata: ").append(e.getClass().getSimpleName());
+
+        if (e instanceof AbstractHL7Exception) {
+            Location location = ((AbstractHL7Exception) e).getLocation();
+
+            if (location != null && !location.isUnknown()) {
+                String segment = location.getSegmentName();
+                int field = location.getField();
+
+                if (segment != null) {
+                    line.append(" at segment ").append(segment);
+                }
+                if (field > 0) {
+                    line.append(segment != null ? " field " : " at field ").append(field);
+                }
+            }
+        }
+
+        logger.error(line.toString());
     }
 
     private String getComponent(String message, int index, int fieldSeparator, int[] encodingCharacters, int segmentDelimiterIndex, boolean combineSecond) throws IOException {

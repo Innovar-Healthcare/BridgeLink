@@ -35,6 +35,7 @@ import org.apache.logging.log4j.Logger;
 import com.mirth.commons.encryption.Encryptor;
 import com.mirth.connect.client.core.ControllerException;
 import com.mirth.connect.donkey.model.DonkeyException;
+import com.mirth.connect.donkey.model.channel.MetaDataColumn;
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
 import com.mirth.connect.donkey.model.message.ContentType;
 import com.mirth.connect.donkey.model.message.Message;
@@ -1148,6 +1149,14 @@ public class DonkeyMessageController extends MessageController {
         private boolean searchText;
 
         public FilterOptions(MessageFilter filter, String channelId, boolean readOnly) {
+            /*
+             * Every search path (count, search, remove, reprocess) builds its FilterOptions before
+             * any query runs, so this is the single point that keeps caller-supplied metadata
+             * column names out of the SQL identifiers in the message mappers. It must stay ahead
+             * of the batch loop in searchAll, which is skipped entirely for an empty id range.
+             */
+            MessageFilterColumnResolver.resolve(filter, () -> getSearchableMetaDataColumns(channelId));
+
             if (filter.getMinMessageId() != null && filter.getMaxMessageId() != null && filter.getMinMessageId() > filter.getMaxMessageId()) {
                 /*
                  * If the min message id is greater than the max, use them directly so they fail at
@@ -1197,6 +1206,21 @@ public class DonkeyMessageController extends MessageController {
         public boolean isSearchText() {
             return searchText;
         }
+    }
+
+    /*
+     * A deployed channel's columns are exactly the columns its metadata table has, because deploy
+     * syncs the table to them. They also stay available when the saved channel no longer
+     * deserializes. Fall back to the saved channel when it is not deployed.
+     */
+    private List<MetaDataColumn> getSearchableMetaDataColumns(String channelId) {
+        Channel deployedChannel = donkey.getDeployedChannels().get(channelId);
+
+        if (deployedChannel != null) {
+            return deployedChannel.getMetaDataColumns();
+        }
+
+        return ControllerFactory.getFactory().createChannelController().getMetaDataColumns(channelId);
     }
 
     private DonkeyDao getDao(boolean readOnly) {

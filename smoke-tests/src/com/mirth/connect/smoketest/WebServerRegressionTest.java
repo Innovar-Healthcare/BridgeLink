@@ -1,15 +1,27 @@
 package com.mirth.connect.smoketest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -243,8 +255,94 @@ public class WebServerRegressionTest extends SmokeTestBase {
     }
 
     // ------------------------------------------------------------------
+    // IRT-2544 — CVE-2026-19203 on the admin HTTPS connector
+    // ------------------------------------------------------------------
+
+    /**
+     * The admin HTTPS connector built by {@code MirthWebServer} must reject a chunked body framed
+     * with bare LF, the same as the HTTP Listener ({@code HttpListenerChunkedFramingTest} in
+     * server/test covers that connector only). Jetty 12.0.38+ enforces this by default; Core sets
+     * no {@code HttpCompliance} mode on this connector.
+     *
+     * <p>The body is a valid login form for the harness's own admin account, so on a Jetty that
+     * accepts the framing the login answers 200: on 12.0.33 this test fails with statuses
+     * {@code [200]}. The no-200 assertion is the one that tells the two versions apart; the
+     * pipelined request was not answered on 12.0.33 either, so the second assertion only guards
+     * against a future server that serves it. The exact rejection status is left open: the parse
+     * error is raised while Jersey reads the form, so it may surface as 400 or 500, or as a closed
+     * connection with no response.
+     */
+    @Test
+    public void adminConnectorRejectsChunkedBodyWithBareLfFraming() throws Exception {
+        String form = "username=admin&password=admin";
+        String raw = "POST /api/users/_login HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "X-Requested-With: XMLHttpRequest\r\n" +
+                "Content-Type: application/x-www-form-urlencoded\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "\r\n" +
+                Integer.toHexString(form.length()) + "\n" +
+                form + "\n" +
+                "0\n" +
+                "\n" +
+                "GET /api/server/version HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "X-Requested-With: XMLHttpRequest\r\n" +
+                "Connection: close\r\n" +
+                "\r\n";
+
+        List<Integer> statuses = sendRawOverTls(raw);
+
+        assertFalse("A login sent with bare-LF chunk framing must not succeed, got statuses " + statuses,
+                statuses.contains(200));
+        assertTrue("The request pipelined behind the bad chunk must not be answered, got statuses " + statuses,
+                statuses.size() <= 1);
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private static final Pattern STATUS_LINE = Pattern.compile("^HTTP/1\\.1 (\\d{3})", Pattern.MULTILINE);
+
+    /**
+     * Writes {@code raw} to the admin HTTPS port unchanged and reads until the server closes the
+     * connection. A connection reset or TLS error after the server gives up is treated as the end
+     * of the exchange; a read timeout is not, because it means the server neither answered nor
+     * closed.
+     *
+     * @return the status code of every response on the connection, in order
+     */
+    private static List<Integer> sendRawOverTls(String raw) throws Exception {
+        try (Socket socket = RestClient.trustAllSslContext().getSocketFactory()
+                .createSocket("127.0.0.1", Integer.parseInt(httpsPort))) {
+            socket.setSoTimeout(15_000);
+            OutputStream out = socket.getOutputStream();
+            out.write(raw.getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            ByteArrayOutputStream received = new ByteArrayOutputStream();
+            InputStream in = socket.getInputStream();
+            byte[] buffer = new byte[8192];
+            try {
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    received.write(buffer, 0, read);
+                }
+            } catch (SocketTimeoutException e) {
+                throw e;
+            } catch (IOException e) {
+                // The server closed abruptly; what arrived before that is the answer.
+            }
+
+            List<Integer> statuses = new ArrayList<>();
+            Matcher matcher = STATUS_LINE.matcher(new String(received.toByteArray(), StandardCharsets.US_ASCII));
+            while (matcher.find()) {
+                statuses.add(Integer.parseInt(matcher.group(1)));
+            }
+            return statuses;
+        }
+    }
 
     private HttpResponse<byte[]> get(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
