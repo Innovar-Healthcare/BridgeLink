@@ -44,6 +44,8 @@ public abstract class SmokeTestBase {
     protected static String smtpPort;
     protected static String soapUrl;
     protected static String scpPort;
+    /** The admin password run-smoke-test.sh changed the default to (IRT-3530). */
+    protected static String adminPassword;
 
     private static final List<Runnable> STUB_STOPPERS = new ArrayList<>();
 
@@ -60,7 +62,10 @@ public abstract class SmokeTestBase {
         scpPort = requireProperty("SCP_PORT");
 
         rest = new RestClient("https://127.0.0.1:" + httpsPort + "/api");
-        rest.login("admin", "admin");
+        // run-smoke-test.sh has already changed the default password: a new install restricts
+        // admin/admin to changing it (IRT-3530).
+        adminPassword = requireProperty("BL_ADMIN_PASSWORD");
+        rest.login("admin", adminPassword);
     }
 
     @AfterClass

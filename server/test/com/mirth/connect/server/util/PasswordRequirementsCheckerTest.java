@@ -15,11 +15,13 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.util.List;
 
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.junit.Test;
 
+import com.mirth.connect.client.core.PropertiesConfigurationUtil;
 import com.mirth.connect.model.PasswordRequirements;
 import com.mirth.connect.server.controllers.DefaultUserController;
 
@@ -86,7 +88,23 @@ public class PasswordRequirementsCheckerTest {
         PasswordRequirements requirements = PasswordRequirementsChecker.getInstance().loadPasswordRequirements(new PropertiesConfiguration());
 
         assertTrue("Stored passwords should be checked at login by default", requirements.isEnforceAtLogin());
-        assertFalse("Restricting grace sessions is a breaking change, so it must be opt in", requirements.isRestrictGraceSessions());
+        assertFalse("An upgraded mirth.properties without the key must keep its pre-26.12 behaviour", requirements.isRestrictGraceSessions());
+    }
+
+    /**
+     * New installs get the shipped conf file, so this is what stops admin/admin from using the API
+     * on one (IRT-3530). The code default above stays false for upgraded files without the key;
+     * this pins the file. JUnit runs with server/ as its working directory.
+     */
+    @Test
+    public void shippedConfRestrictsGraceSessions() throws Exception {
+        File shipped = new File("conf/mirth.properties");
+        assertTrue("Expected the shipped conf at " + shipped.getAbsolutePath(), shipped.isFile());
+
+        PasswordRequirements requirements = PasswordRequirementsChecker.getInstance().loadPasswordRequirements(PropertiesConfigurationUtil.create(shipped));
+
+        assertTrue("New installs must restrict grace sessions", requirements.isRestrictGraceSessions());
+        assertTrue("The restriction only applies to logins that enforceatlogin flags", requirements.isEnforceAtLogin());
     }
 
     @Test

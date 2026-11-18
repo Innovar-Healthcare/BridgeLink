@@ -1108,19 +1108,65 @@ fi
 # source's <port> element.
 ENVSUBST_ALLOWLIST='${HTTP_LISTENER_PORT} ${MLLP_PORT} ${SMTP_PORT} ${SCP_PORT} ${SOAP_URL} ${SQLITE_PATH} ${IN_DIR} ${OUT_DIR} ${HTTP_RESPONSE_PORT} ${HTTP_XMLBODY_PORT} ${HTTP_BINARY_PORT} ${HTTP_AUTH_BASIC_PORT} ${HTTP_AUTH_DIGEST_PORT} ${HTTP_STUB_PORT} ${HTTP_CTXPATH_PORT} ${HTTP_LARGE_PORT} ${HTTP_ERROR500_PORT} ${STATIC_FILE_PATH} ${DICOM_LISTENER_PORT} ${DICOM_ROUNDTRIP_SCP_PORT} ${DICOM_COMPRESSED_LISTENER_PORT} ${DICOM_COMPRESSED_SCP_PORT} ${DICOM_TLS_KEYSTORE} ${DICOM_TLS_KEYSTORE_PW} ${DICOM_TLS_AES_LISTENER_PORT} ${DICOM_TLS_AES_SCP_PORT} ${DICOM_TLS_3DES_LISTENER_PORT} ${DICOM_TLS_3DES_SCP_PORT} ${SFTP_MODERN_PORT} ${SFTP_KEY_PATH} ${SFTP_KNOWN_HOSTS_PATH} ${SFTP_UPLOAD_DIR} ${SFTP_LEGACY_PORT} ${WEBDAV_PORT} ${WEBDAV_TLS_PORT} ${MSSQL_HOST} ${MSSQL_PORT} ${MSSQL_DB} ${MSSQL_USER} ${MSSQL_PASSWORD} ${SMTP_CCBCC_PORT} ${SMTP_JS_PORT} ${WS_LISTENER_PORT}'
 
-bl_login() {
-    info "Logging in to ${API}..."
-    local http_code body
-    body=$(mktemp)
+# IRT-3530: a new install ships password.restrictgracesessions = true, so the default
+# admin/admin login may only change its own password and gets HTTP 403 on everything else.
+# bl_login changes it to this harness-only test password and logs in with that. It is fixed
+# rather than random so a rerun against a kept database still logs in, and it meets the
+# shipped policy (8+ characters, upper, lower, digit, special). The JUnit driver gets it as
+# -DBL_ADMIN_PASSWORD.
+SMOKE_ADMIN_PASSWORD='Smoke1!harness'
+
+# Logs in as admin with the given password into COOKIE_JAR. Returns non-zero on any
+# non-200, leaving the response body in the file named by $2.
+bl_login_as() {
+    local password=$1 body=$2 http_code
+    : > "${COOKIE_JAR}"
     http_code=$(curl -s -k -c "${COOKIE_JAR}" \
         -X POST "${API}/users/_login" \
         -H "X-Requested-With: OpenAPI" \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "username=admin&password=admin" \
+        --data-urlencode "username=admin" \
+        --data-urlencode "password=${password}" \
         -o "${body}" -w "%{http_code}")
-    if [[ "${http_code}" != "200" ]]; then
+    [[ "${http_code}" == "200" ]]
+}
+
+# Changes admin's password to SMOKE_ADMIN_PASSWORD over the session in COOKIE_JAR. Both calls
+# are ones a restricted login is allowed to make.
+bl_rotate_admin_password() {
+    local current admin_id refused http_code
+    current=$(curl -s -k -b "${COOKIE_JAR}" "${API}/users/current" \
+        -H "X-Requested-With: OpenAPI" -H "Accept: application/json")
+    admin_id=$(grep -o '"id" *: *[0-9]*' <<<"${current}" | head -1 | grep -o '[0-9]*$')
+    if [[ -z "${admin_id}" ]]; then
+        fatal "Could not read the admin user's id from ${API}/users/current: ${current}"
+    fi
+    # Accepted is 204. A refused password answers 200, listing the rules it broke as <string>
+    # entries, so anything but 204 is a failure.
+    refused=$(mktemp)
+    http_code=$(curl -s -k -b "${COOKIE_JAR}" -X PUT "${API}/users/${admin_id}/password" \
+        -H "X-Requested-With: OpenAPI" -H "Accept: application/xml" -H "Content-Type: text/plain" \
+        --data-binary "${SMOKE_ADMIN_PASSWORD}" -o "${refused}" -w "%{http_code}")
+    if [[ "${http_code}" != "204" ]]; then
+        cat "${refused}"; rm -f "${refused}"
+        fatal "Changing the admin password answered HTTP ${http_code}, not 204"
+    fi
+    rm -f "${refused}"
+}
+
+bl_login() {
+    info "Logging in to ${API}..."
+    local body
+    body=$(mktemp)
+    # admin/admin first: a fresh database, the usual case, then costs no failed attempt
+    # against password.retrylimit.
+    if bl_login_as admin "${body}"; then
+        info "Logged in with the default admin password; changing it (IRT-3530)"
+        bl_rotate_admin_password
+    fi
+    if ! bl_login_as "${SMOKE_ADMIN_PASSWORD}" "${body}"; then
         cat "${body}"; rm -f "${body}"
-        fatal "Login failed (HTTP ${http_code})"
+        fatal "Login failed with both the default and the harness admin password"
     fi
     rm -f "${body}"
     pass "Authenticated to ${API}"
@@ -1811,6 +1857,7 @@ run_driver() {
         -DWEBDAV_ROOT_DIR="${WEBDAV_ROOT_DIR}" \
         -DSERVER_DEFAULT_ENCODING="${DEFAULT_ENCODING}" \
         -DWS_LISTENER_PORT="${WS_LISTENER_PORT}" \
+        -DBL_ADMIN_PASSWORD="${SMOKE_ADMIN_PASSWORD}" \
         > "${driver_log}" 2>&1; then
         pass "JUnit pump/assert driver passed"
     else

@@ -159,6 +159,41 @@ Fix: send the value in the message itself rather than through an entity. A desti
 that needs the line break back can unescape `\X000d\`. There is no setting to restore
 the previous behaviour.
 
+## Upgrade - New Installs Restrict the Default admin Login Until Its Password Is Changed (IRT-3530)
+
+A new 26.12.0 install ships with `password.restrictgracesessions = true` in
+`conf/mirth.properties`. A login whose password does not meet the password
+requirements, including the default `admin`/`admin`, can then only read its own user
+and change its own password. Every other API call that needs a login answers HTTP 403
+with "Your password
+does not meet the password requirements. Until it is changed, this login may only be
+used to change it." This applies over a login session and over Basic authentication.
+Once the password is changed, the restriction lifts.
+
+Before this release, WebAdmin and the Administrator asked for a new password, but a
+direct API call with `admin`/`admin` had full administrator access, so a server left on
+the default password and reachable on the network could be taken over.
+
+Change the default password with WebAdmin 26.9.0 or later, the Administrator, or the API
+(`PUT /api/users/{id}/password`, using the id from `GET /api/users/current`). The
+command-line interface cannot do it while restricted (its `user changepw` gets 403), so
+change the password another way first.
+
+Upgrades:
+
+- **Windows and Linux installers and the RPM** keep your existing `mirth.properties`, so
+  an upgraded server keeps the value it had. 26.9 shipped `false`. A file without the key
+  behaves as `false`.
+- **Docker image:** `conf/` comes from the image, not your volume, so a container
+  recreated on 26.12.0 gets `true`. To keep the old behaviour while you rotate passwords,
+  set `MP_PASSWORD_RESTRICTGRACESESSIONS=false`.
+
+Before turning it on for an upgraded server, find the accounts it would affect: since
+26.9, a session login with a password that fails the requirements raises a "Password
+does not meet requirements" server event. An account that only uses Basic
+authentication raises none, so check those by hand. Each affected account, automation
+and integration accounts included, gets 403 until its password is changed.
+
 ## Fix - HL7 v2 Strict Parser No Longer Writes Message Text to the Server Log
 
 On HL7 v2 channels with "Use Strict Parser" turned on, BridgeLink reads each message's
