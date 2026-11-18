@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -274,7 +275,9 @@ public class WebServerRegressionTest extends SmokeTestBase {
      */
     @Test
     public void adminConnectorRejectsChunkedBodyWithBareLfFraming() throws Exception {
-        String form = "username=admin&password=admin";
+        // The harness's current admin password: with the old admin/admin this login would fail
+        // whatever Jetty did with the framing, and the no-200 assertion could never fire (IRT-3530).
+        String form = "username=admin&password=" + URLEncoder.encode(adminPassword, StandardCharsets.UTF_8);
         String raw = "POST /api/users/_login HTTP/1.1\r\n" +
                 "Host: 127.0.0.1\r\n" +
                 "X-Requested-With: XMLHttpRequest\r\n" +
