@@ -11,7 +11,7 @@ name: Smoke harness (JDK 17/21/25)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
   schedule:
     # 07:00 UTC nightly.
     - cron: '0 7 * * *'

@@ -9,9 +9,9 @@ name: Test matrix (JDK 17/21/25)
 
 on:
   push:
-    branches: [main, feature/26.9.x-clean, bridgelink_development]
+    branches: [main, 'release/**', feature/26.9.x-clean, bridgelink_development]
   pull_request:
-    branches: [main, feature/26.9.x-clean, bridgelink_development]
+    branches: [main, 'release/**', feature/26.9.x-clean, bridgelink_development]
   schedule:
     # Nightly JDK 25 leg (IRT-1932). The 25 leg is known-red until mockito/byte-buddy
     # are bumped (pinned 5.1.1/1.14.13), so it tracks the signal without gating PRs.
