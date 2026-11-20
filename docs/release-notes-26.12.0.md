@@ -111,18 +111,28 @@ under Secure Connection in the Email section of WebAdmin's Server settings page.
 covers every email the server sends over SSL or STARTTLS: SMTP Sender destinations,
 alerts, the test email, email sent from channel scripts and transformers, and plugins that
 send email through the server's email settings. A change applies to the next email, with
-no restart, on every server that shares the database. It has no effect while Secure
-Connection is None.
+no restart, on every server that shares the database.
+
+It is one setting for the whole server, but each mail path decides for itself whether to
+encrypt. Alerts, plugins, and scripts that use the server's email settings follow Secure
+Connection on the Server settings page. An SMTP Sender destination follows its own
+Encryption setting, and a script that makes its own mail connection follows the encryption
+it passes. So the check still applies to an SMTP Sender or a script set to SSL or STARTTLS
+while the server's Secure Connection is None, and the checkbox can be changed whatever
+Secure Connection is set to. It never applies to a send that is not encrypted.
 
 - **Upgraded servers keep the check off**, so mail that works today keeps working. Turn it
-  on once your mail server's certificate names the host name BridgeLink connects to.
-- **New installs have it on.**
+  on once your mail servers' certificates name the host names BridgeLink connects to.
+- **New installs have it on**, including for SMTP Sender destinations on a server whose
+  own email is not set up.
 
 While the check is on, sending fails when the mail server is reached by IP address, or
-by a host name its certificate does not list. Use the test email on the same page to try
-the setting before you save it: the test follows the checkbox as it is on screen. If a
-send fails after you turn the check on, either change the SMTP host to a name the
-certificate lists, or turn the check off.
+by a host name its certificate does not list. Use the test email on the Server settings
+page to try the setting before you save it: the test follows the checkbox as it is on
+screen. An SMTP Sender's own Send Test Email uses the saved setting. If a send fails after
+you turn the check on, either change the SMTP host (on the Server settings page, on the
+SMTP Sender destination, or in the script) to a name the certificate lists, or turn the
+check off.
 
 The desktop Administrator has no control for this setting, and saving its settings leaves
 the setting as it is.
