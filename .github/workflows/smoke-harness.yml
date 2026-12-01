@@ -1,25 +1,40 @@
-# Nightly + manual-dispatch smoke harness matrix (NET-01/02/05, IRT-1491, D-04).
+# Nightly + PR + manual-dispatch smoke harness matrix (NET-01/02/05, IRT-1491, D-04, IRT-2632).
 #
 # Sibling of test-matrix.yml (JAVA-03's unit-test matrix) — this workflow boots the real
 # assembled BridgeLink distribution directly on the runner JVM (smoke-tests/run-smoke-test.sh)
 # across the JDK 17/21/25 matrix, on a schedule (not push/PR — the full pipeline takes
 # minutes, not seconds, so it runs nightly plus on-demand rather than on every push) per D-04.
+# IRT-2632: PRs into main also run it, on JDK 17 and 21 only. Each leg takes 3-6 minutes
+# in parallel, under the ~20-minute test-matrix, so it adds no wait to a PR. JDK 25 stays
+# nightly-only, as in test-matrix.yml, because its legs are not yet reliably green.
 name: Smoke harness (JDK 17/21/25)
 
 on:
+  pull_request:
+    branches: [main, 'release/**']
   schedule:
     # 07:00 UTC nightly.
     - cron: '0 7 * * *'
   workflow_dispatch: {}
 
+# A new push to a PR cancels its superseded smoke run; nightly and dispatch runs are never
+# cancelled (same pattern as test-matrix.yml).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only token: nothing here writes to the repo, and the repo default is write.
+permissions:
+  contents: read
+
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        java: ['17', '21', '25']
+        java: ${{ github.event_name == 'pull_request' && fromJSON('["17", "21"]') || fromJSON('["17", "21", "25"]') }}
     # Job name must contain the raw JDK version (not just "smoke") -- downstream tooling
     # (this plan's automated verify, gh run view --json jobs) keys on job names containing
     # 17/21 to confirm which legs went green.
@@ -49,7 +64,7 @@ jobs:
 
       - name: Build BridgeLink - unsigned
         working-directory: server
-        run: ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+        run: ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 
       # Own, separate, timed step -- the script's own "HARNESS DURATION: <n>s" line (boot
       # through teardown) is the D-04 <=10-minute-per-leg measurement, distinct from the
@@ -100,12 +115,12 @@ jobs:
   # three JDKs and expects exit 0 on each, same as the derby job above (since the JAVA-04
   # Derby/Java-21 preflight was reverted; see the derby job's HISTORY comment).
   smoke-postgres:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        java: ['17', '21', '25']
+        java: ${{ github.event_name == 'pull_request' && fromJSON('["17", "21"]') || fromJSON('["17", "21", "25"]') }}
     # Job name carries the raw JDK version (same per-leg green-reporting convention as the
     # derby job above), and the artifact name below is distinct from smoke-jdk${{ matrix.java }}
     # to avoid an upload-artifact name collision between the two jobs.
@@ -122,7 +137,7 @@ jobs:
 
       - name: Build BridgeLink - unsigned
         working-directory: server
-        run: ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+        run: ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 
       - name: Run smoke harness (postgres)
         run: bash smoke-tests/run-smoke-test.sh --db postgres

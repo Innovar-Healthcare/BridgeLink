@@ -44,9 +44,10 @@ import com.mirth.connect.smoketest.stubs.SoapStub;
 
 /**
  * Standalone proof that all four D-07 endpoint stubs work, with NO BridgeLink server
- * running. Each test allocates an ephemeral 127.0.0.1 port itself (bind-port-0 trick,
- * matching smoke-tests/run-smoke-test.sh's port allocation pattern) so this class can run
- * in complete isolation from the harness.
+ * running. Each test allocates an ephemeral 127.0.0.1 port itself (bind-port-0 trick) so
+ * this class can run in complete isolation from the harness. The harness's own free_port
+ * deliberately does not do this any more (IRT-2860); here it is safe because each port is
+ * bound by the same test straight away and no server is running.
  */
 public class StubSelfTest {
 

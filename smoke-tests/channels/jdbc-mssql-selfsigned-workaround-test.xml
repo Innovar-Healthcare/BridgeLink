@@ -219,6 +219,10 @@ channelMap.put(&apos;srcPayload&apos;, msg[&apos;payload&apos;].toString());</sc
 // deploy order. Mirrors jdbc-mssql-encrypted-test.xml's deployScript convention exactly
 // (DDL-only; the seed row is inserted by MssqlJdbcParamsTest immediately before polling,
 // never here -- see the Rule 1 fix note on encryptedReadWrite in MssqlJdbcParamsTest.java).
+// IRT-2555: register the SQL Server JDBC driver explicitly before getConnection. Otherwise
+// it is registered only if a JDBC connector channel happened to deploy first, so the harness's
+// parallel deploy step made this fail intermittently with "No suitable driver found".
+java.lang.Class.forName('com.microsoft.sqlserver.jdbc.SQLServerDriver');
 var conn = java.sql.DriverManager.getConnection('jdbc:sqlserver://${MSSQL_HOST}:${MSSQL_PORT};databaseName=${MSSQL_DB};trustServerCertificate=true', '${MSSQL_USER}', '${MSSQL_PASSWORD}');
 try {
 	var stmt = conn.createStatement();

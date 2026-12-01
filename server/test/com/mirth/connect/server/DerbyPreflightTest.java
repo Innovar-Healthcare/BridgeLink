@@ -64,4 +64,16 @@ public class DerbyPreflightTest {
             Mirth.DERBY_JAVA_ERROR_MSG);
     }
 
+    @Test
+    public void testErrorMessageStartsWithIrt1488TextAndNamesRunningJava() {
+        String message = Mirth.derbyJavaErrorMessage(17, "/usr/lib/jvm/java-17");
+        // The opening stays verbatim: the host agent, the release check, the smoke harness and
+        // the container test all match on it
+        assertTrue(message, message.startsWith(Mirth.DERBY_JAVA_ERROR_MSG));
+        assertTrue(message, message.contains("Java 17"));
+        assertTrue(message, message.contains("/usr/lib/jvm/java-17"));
+        assertTrue(message, message.contains("INSTALL4J_JAVA_HOME_OVERRIDE"));
+        assertTrue(message, message.contains("Java 21"));
+    }
+
 }

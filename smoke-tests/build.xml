@@ -37,7 +37,7 @@ smoke-tests/build.xml: ${smoke.setup.dir}/server-lib not found.
 
 The smoke-test driver borrows jars from the ASSEMBLED distribution (server/setup/).
 Build it first, e.g.:
-    ant -f server/mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true
+    ant -f server/mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true
 
 Then re-run this build, or pass -Dsmoke.setup.dir=/path/to/setup to point at an
 already-built distribution elsewhere.
@@ -45,7 +45,8 @@ already-built distribution elsewhere.
     </target>
 
     <path id="borrowed.classpath">
-        <!-- javax.mail (SMTP stub — NEVER jakarta.mail, Pitfall 5), javax.json (RestClient's
+        <!-- javax.mail API (SMTP stub; the shipped com.sun.mail:jakarta.mail 1.6.x jar is the
+             only mail jar — never add GreenMail's transitive copy, Pitfall 5), javax.json (RestClient's
              statuses/statistics response parsing), activation, annotation-api, etc. -->
         <fileset dir="${smoke.setup.dir}/server-lib/javax" includes="*.jar" />
 
@@ -129,6 +130,8 @@ already-built distribution elsewhere.
          semantics: first-set-wins, so a `-D` value supplied on the command line overrides
          these defaults; they never overwrite a caller-supplied value. -->
     <property name="HTTPS_PORT" value="" />
+    <!-- IRT-3530: the admin password run-smoke-test.sh changed the default to. -->
+    <property name="BL_ADMIN_PASSWORD" value="" />
     <property name="HTTP_LISTENER_PORT" value="" />
     <property name="MLLP_PORT" value="" />
     <property name="SMTP_PORT" value="" />
@@ -280,6 +283,7 @@ already-built distribution elsewhere.
             <jvmarg value="-Djava.security.properties=${basedir}/fixtures/dicom-tls-3des.security" />
             <sysproperty key="smoke.soap.fallback" value="${smoke.soap.fallback}" />
             <sysproperty key="HTTPS_PORT" value="${HTTPS_PORT}" />
+            <sysproperty key="BL_ADMIN_PASSWORD" value="${BL_ADMIN_PASSWORD}" />
             <sysproperty key="HTTP_LISTENER_PORT" value="${HTTP_LISTENER_PORT}" />
             <sysproperty key="MLLP_PORT" value="${MLLP_PORT}" />
             <sysproperty key="SMTP_PORT" value="${SMTP_PORT}" />

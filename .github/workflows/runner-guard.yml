@@ -1,0 +1,36 @@
+name: runner-guard
+
+# These workflows are copied into the public BridgeLink repo by the release export. Jobs choose
+# their runner through the RUNS_ON repo variable, which the public repo does not have, so its
+# copies fall back to GitHub-hosted runners. scripts/runner-guard.py fails if a job names any
+# other runner, which would break that. It catches mistakes; what keeps public repos and forks
+# off the self-hosted runners is the runners' own repo allowlist (infra/ci-runners in
+# bridgelink-workspace). The script's header says why it is an allowlist.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/runner-guard.py"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - "scripts/runner-guard.py"
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Planted bad workflows must fail, so a green run below means something.
+      - name: The guard rejects every planted bad workflow
+        run: python3 scripts/runner-guard.py --self-test
+      - name: No workflow can reach the self-hosted runners
+        run: python3 scripts/runner-guard.py .github/workflows

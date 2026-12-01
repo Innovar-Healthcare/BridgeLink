@@ -8,17 +8,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# main (IRT-3202): uploads a runnable server for testing a change without building it by hand.
 on:
   push:
     branches:
+      - main
       - bridgelink_development
   pull_request:
     branches:
+      - main
       - bridgelink_development
+
+# Read-only token: nothing here writes to the repo, and the repo default is write.
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     # Bound total runtime (PR #190 / IRT-1539 hardening item 2). Value is a RESEARCH [ASSUMED]
     # default (A2) pending reconciliation against the public #190 diff.
     timeout-minutes: 60
@@ -56,25 +63,66 @@ jobs:
         run: ant -f mirth-build.xml
 
       - name: Build Bridgelink - unsigned
-        if: github.ref != 'refs/heads/bridgelink_development'
+        if: github.ref != 'refs/heads/bridgelink_development' && github.ref != 'refs/heads/main' && github.base_ref != 'main'
         working-directory: server
-        run: ant -f mirth-build.xml -DdisableSigning=true
+        run: ant -f mirth-build.xml -Dskip.signing=true
 
+      # main (IRT-3202): test-matrix.yml already runs the full suite on the same events, and the
+      # userutil javadoc is read by nothing a test build needs.
+      - name: Build Bridgelink - unsigned, no tests
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        working-directory: server
+        run: ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true -Dskip.javadocs=true
+
+      # The main build leaves custom-extensions out, so without this the server has no Lookup
+      # Manager, Message Trends or Version History. Signed wherever the main build was, so the
+      # artifact never mixes signed and unsigned extension jars.
+      - name: Build custom extensions
+        working-directory: server
+        run: |
+          signing=-Dskip.signing=true
+          if [ "$GITHUB_REF" = refs/heads/bridgelink_development ]; then signing=; fi
+          ant -f mirth-build.xml build-custom-extensions $signing
+
+      # A missing extension raises no build error and the server starts without it, so check.
+      - name: Check custom extensions are installed
+        run: |
+          missing=0
+          for build in custom-extensions/*/build.xml; do
+            dir=$(dirname "$build")
+            name=$(sed -n 's/^plugin\.name=//p' "$dir/build.properties" | tr -d '\r')
+            if [ ! -f "server/setup/extensions/$name/plugin.xml" ]; then
+              echo "::error::custom extension '$name' is not in server/setup/extensions"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      # BUILD-SHA says what a downloaded artifact is. On a PR the built commit is GitHub's merge
+      # commit, which nobody can look up later, so the PR head goes in too.
       - name: Package distribution
-        run: tar czf bridgelink.tar.gz -C server/ setup --transform 's|^setup|bridgelink/|'
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "built ${{ github.sha }}" > server/setup/BUILD-SHA
+          if [ -n "$PR_HEAD_SHA" ]; then echo "pr-head $PR_HEAD_SHA" >> server/setup/BUILD-SHA; fi
+          tar czf bridgelink.tar.gz -C server/ setup --transform 's|^setup|bridgelink/|'
 
       - name: Create artifact
         uses: actions/upload-artifact@v4
         with:
           name: bridgelink-build
           path: bridgelink.tar.gz
+          # A full server per push; 14 days covers a review cycle without filling storage.
+          retention-days: 14
 
       # Upload junit reports even on a RED build (PR #190 / IRT-1539 hardening item 5). Path glob
       # verified against build-aggregate-reports.xml and donkey/build.xml (Phase 26.3 WR-02): the
       # DB-gated targets write junit-reports-<db> (derby/postgres/mysql/sqlserver/oracle), which
       # the single **/junit-reports/** glob does not match, so the second glob covers those.
+      # main runs no tests here (test-matrix.yml uploads them), so skip rather than warn.
       - name: Upload test results
-        if: always()
+        if: always() && github.ref != 'refs/heads/main' && github.base_ref != 'main'
         uses: actions/upload-artifact@v4
         with:
           name: junit-reports

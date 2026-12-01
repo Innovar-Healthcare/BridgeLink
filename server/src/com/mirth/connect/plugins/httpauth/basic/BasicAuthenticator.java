@@ -9,7 +9,11 @@
 
 package com.mirth.connect.plugins.httpauth.basic;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,29 +63,59 @@ public class BasicAuthenticator extends Authenticator {
             if (index > 0) {
                 String method = authHeader.substring(0, index);
                 if (StringUtils.equalsIgnoreCase(method, "Basic")) {
-                    // Get Base64-encoded credentials
-                    String credentials = StringUtils.trim(authHeader.substring(index));
-                    // Get the raw, colon-separated credentials
-                    credentials = new String(Base64.decodeBase64(credentials), StandardCharsets.ISO_8859_1);
+                    // Get the raw, colon-separated credentials from the Base64-encoded ones
+                    byte[] credentialBytes = Base64.decodeBase64(StringUtils.trim(authHeader.substring(index)));
+                    Map<String, String> credentialsSource = getCredentials(properties);
 
-                    // Split on ':' to get the username and password
-                    index = credentials.indexOf(':');
-                    if (index > 0) {
-                        String username = credentials.substring(0, index);
-                        String password = credentials.substring(index + 1);
+                    /*
+                     * The header does not say which charset the client encoded the credentials in,
+                     * so each charset it may have used is tried: UTF-8, which the challenge offers,
+                     * then ISO-8859-1 for clients that ignore it. Each reading is the client's own
+                     * bytes in a real charset, so a client still has to know the password.
+                     */
+                    for (String credentials : readings(credentialBytes)) {
+                        // Split on ':' to get the username and password
+                        int colon = credentials.indexOf(':');
+                        if (colon > 0) {
+                            String username = credentials.substring(0, colon);
+                            String password = credentials.substring(colon + 1);
 
-                        Map<String, String> credentialsSource = getCredentials(properties);
-                        // Return successful result if the passwords match
-                        if (StringUtils.equals(password, credentialsSource.get(username))) {
-                            return AuthenticationResult.Success(username, properties.getRealm());
+                            // Return successful result if the passwords match
+                            if (StringUtils.equals(password, credentialsSource.get(username))) {
+                                return AuthenticationResult.Success(username, properties.getRealm());
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Return authentication challenge
-        return AuthenticationResult.Challenged("Basic realm=\"" + properties.getRealm() + "\"");
+        // Return authentication challenge. RFC 7617 writes the charset parameter quoted.
+        return AuthenticationResult.Challenged("Basic realm=\"" + properties.getRealm() + "\", charset=\"UTF-8\"");
+    }
+
+    /**
+     * Returns the readings of the decoded credentials to try, UTF-8 first. UTF-8 is decoded
+     * strictly, so bytes that are not valid UTF-8 give no UTF-8 reading. ISO-8859-1 maps every
+     * byte to a character, so it always gives one. ASCII credentials read the same in both and are
+     * tried once.
+     */
+    private static List<String> readings(byte[] credentials) {
+        List<String> readings = new ArrayList<String>(2);
+        try {
+            readings.add(StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(credentials))
+                .toString());
+        } catch (CharacterCodingException e) {
+            // Not valid UTF-8, so the client did not send UTF-8
+        }
+        String latin1 = new String(credentials, StandardCharsets.ISO_8859_1);
+        if (!readings.contains(latin1)) {
+            readings.add(latin1);
+        }
+        return readings;
     }
 
     private BasicHttpAuthProperties getReplacedProperties(RequestInfo request) {

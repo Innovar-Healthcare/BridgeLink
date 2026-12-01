@@ -24,6 +24,16 @@ public enum MetaDataColumnType {
 
     private static final BigDecimal MAX_NUMBER_VALUE = new BigDecimal(10000000000000000L);
 
+    /*
+     * One converter of each kind, shared (IRT-2832). castValue runs for every metadata column on
+     * every connector of every message, and a new converter looks its logger up again on its first
+     * convert: with commons-logging 1.3 that lookup walks the call stack. These converters keep no
+     * state between calls (no locale format is set), so sharing them across threads is safe.
+     */
+    private static final BooleanConverter BOOLEAN_CONVERTER = new BooleanConverter();
+    private static final BigDecimalConverter NUMBER_CONVERTER = new BigDecimalConverter();
+    private static final StringConverter STRING_CONVERTER = new StringConverter();
+
     public static MetaDataColumnType fromString(String columnType) {
         // @formatter:off
         if (columnType.equals("STRING")) return STRING;
@@ -84,15 +94,15 @@ public enum MetaDataColumnType {
         try {
             switch (this) {
                 case BOOLEAN:
-                    return (Boolean) new BooleanConverter().convert(Boolean.class, value);
+                    return (Boolean) BOOLEAN_CONVERTER.convert(Boolean.class, value);
                 case NUMBER:
-                    BigDecimal number = (BigDecimal) new BigDecimalConverter().convert(BigDecimal.class, value);
+                    BigDecimal number = (BigDecimal) NUMBER_CONVERTER.convert(BigDecimal.class, value);
                     if (number.compareTo(MAX_NUMBER_VALUE) >= 0) {
                         throw new Exception("Number " + String.valueOf(number) + " is greater than or equal to the maximum allowed value of 10^16.");
                     }
                     return number;
                 case STRING:
-                    String string = (String) new StringConverter().convert(String.class, value);
+                    String string = (String) STRING_CONVERTER.convert(String.class, value);
                     if (string.length() > 255) {
                         string = StringUtils.substring(string, 0, 255);
                     }

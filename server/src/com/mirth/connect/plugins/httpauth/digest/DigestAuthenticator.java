@@ -13,10 +13,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -214,35 +222,61 @@ public class DigestAuthenticator extends Authenticator {
                     throw new Exception("Opaque value \"" + opaque + "\" does not match the expected value \"" + properties.getOpaque() + "\".");
                 }
 
+                /*
+                 * A client that sends a UTF-8 username arrives as one char per byte, so look the
+                 * name up as UTF-8 first, then as received. The hash keeps using the wire string,
+                 * which is the bytes the client hashed.
+                 */
                 Map<String, String> credentialsSource = getCredentials(properties);
-                String password = credentialsSource.get(username);
+                String storedUsername = username;
+                String password = null;
+                String utf8Username = utf8Reading(username);
+                if (utf8Username != null && !utf8Username.equals(username)) {
+                    password = credentialsSource.get(utf8Username);
+                    if (password != null) {
+                        storedUsername = utf8Username;
+                    }
+                }
+                if (password == null) {
+                    password = credentialsSource.get(username);
+                }
                 if (password == null) {
                     throw new Exception("Credentials for username " + username + " not found.");
                 }
 
                 /*
-                 * Calculate H(A1).
-                 * 
-                 * Algorithm MD5: A1 = username:realm:password
-                 * 
-                 * Algorithm MD5-sess: A1 = H(username:realm:password):nonce:cnonce
+                 * The password is the one part with no byte form of its own, so it is hashed once
+                 * per charset a client may have used: UTF-8, which the challenge offers, then
+                 * ISO-8859-1 for clients that ignore it. A charset that cannot encode the password
+                 * gives no candidate, so no candidate is ever built from a substitute character.
                  */
-                String ha1;
+                List<byte[]> passwordCandidates = new ArrayList<byte[]>();
+                byte[] utf8Password = encodeStrict(password, StandardCharsets.UTF_8);
+                if (utf8Password != null) {
+                    passwordCandidates.add(utf8Password);
+                }
+                byte[] latin1Password = encodeStrict(password, StandardCharsets.ISO_8859_1);
+                if (latin1Password != null && (utf8Password == null || !Arrays.equals(latin1Password, utf8Password))) {
+                    passwordCandidates.add(latin1Password);
+                }
+                if (passwordCandidates.isEmpty()) {
+                    throw new Exception("Password for username " + username + " cannot be encoded.");
+                }
 
+                boolean md5Sess;
                 if (algorithm == null || (StringUtils.equalsIgnoreCase(algorithm, Algorithm.MD5.toString()) && properties.getAlgorithms().contains(Algorithm.MD5))) {
-                    ha1 = digest(username, realm, password);
+                    md5Sess = false;
                 } else if (StringUtils.equalsIgnoreCase(algorithm, Algorithm.MD5_SESS.toString()) && properties.getAlgorithms().contains(Algorithm.MD5_SESS)) {
                     if (StringUtils.isBlank(clientNonceString)) {
                         throw new Exception("Client nonce missing.");
                     }
-                    String credentialsDigest = digest(username, realm, password);
-                    ha1 = digest(credentialsDigest, nonceString, clientNonceString);
+                    md5Sess = true;
                 } else {
                     throw new Exception("Algorithm \"" + algorithm + "\" not supported.");
                 }
 
                 /*
-                 * Calculate H(A2).
+                 * Calculate H(A2). It does not depend on the password, so it is computed once.
                  * 
                  * QOP undefined/auth: A2 = method:uri
                  * 
@@ -259,42 +293,64 @@ public class DigestAuthenticator extends Authenticator {
                     throw new Exception("Quality of protection mode \"" + qop + "\" not supported.");
                 }
 
-                /*
-                 * Calculate response.
-                 * 
-                 * QOP undefined: response = H(H(A1):nonce:H(A2))
-                 * 
-                 * QOP auth/auth-int: response = H(H(A1):nonce:nc:cnonce:qop:H(A2))
-                 */
-                String rsp;
-
-                if (qop == null) {
-                    rsp = digest(ha1, nonceString, ha2);
-                } else {
+                if (qop != null) {
                     if (StringUtils.isBlank(nonceCountString)) {
                         throw new Exception("Nonce count missing.");
                     } else if (StringUtils.isBlank(clientNonceString)) {
                         throw new Exception("Client nonce missing.");
                     }
-                    rsp = digest(ha1, nonceString, nonceCountString, clientNonceString, qop, ha2);
                 }
 
-                if (logger.isTraceEnabled()) {
-                    logger.trace("H(A1): " + ha1);
-                    logger.trace("H(A2): " + ha2);
-                    logger.trace("response: " + rsp);
+                boolean matched = false;
+                for (byte[] passwordBytes : passwordCandidates) {
+                    /*
+                     * Calculate H(A1).
+                     * 
+                     * Algorithm MD5: A1 = username:realm:password
+                     * 
+                     * Algorithm MD5-sess: A1 = H(username:realm:password):nonce:cnonce
+                     */
+                    String ha1 = digest(username, realm, passwordBytes);
+                    if (md5Sess) {
+                        ha1 = digest(ha1, nonceString, clientNonceString);
+                    }
+
+                    /*
+                     * Calculate response.
+                     * 
+                     * QOP undefined: response = H(H(A1):nonce:H(A2))
+                     * 
+                     * QOP auth/auth-int: response = H(H(A1):nonce:nc:cnonce:qop:H(A2))
+                     */
+                    String rsp;
+                    if (qop == null) {
+                        rsp = digest(ha1, nonceString, ha2);
+                    } else {
+                        rsp = digest(ha1, nonceString, nonceCountString, clientNonceString, qop, ha2);
+                    }
+
+                    // H(A1) is not logged: it answers any challenge for this user and realm.
+                    if (logger.isTraceEnabled()) {
+                        logger.trace("H(A2): " + ha2);
+                        logger.trace("response: " + rsp);
+                    }
+
+                    if (StringUtils.equalsIgnoreCase(rsp, response)) {
+                        matched = true;
+                        break;
+                    }
                 }
 
-                if (StringUtils.equalsIgnoreCase(rsp, response)) {
+                if (matched) {
                     /*
                      * If the status is valid, return a successful result. Otherwise, the status
                      * will remain stale and a challenge will be reissued.
                      */
                     if (status == Status.VALID) {
-                        return AuthenticationResult.Success(username, realm);
+                        return AuthenticationResult.Success(storedUsername, realm);
                     }
                 } else {
-                    throw new Exception("Response digest \"" + response + "\" does not match expected digest \"" + rsp + "\".");
+                    throw new Exception("Response digest \"" + response + "\" does not match the password in any supported charset.");
                 }
             } catch (Exception e) {
                 logger.debug("Error validating digest response.", e);
@@ -346,6 +402,8 @@ public class DigestAuthenticator extends Authenticator {
                 digestBuilder.append(", ");
             }
         }
+        // RFC 7616 writes the charset directive unquoted, unlike the directives above.
+        digestBuilder.append(", charset=UTF-8");
         return AuthenticationResult.Challenged(digestBuilder.toString());
     }
 
@@ -389,9 +447,11 @@ public class DigestAuthenticator extends Authenticator {
     }
 
     /**
-     * Calculates the MD5 digest for all objects passed in, concatenated with ':'. InputStreams will
-     * be read in and updated directly via a byte buffer. Any other object will be converted to a
-     * String updated with the equivalent ISO-8859-1 representation.
+     * Calculates the MD5 digest for all objects passed in, concatenated with ':'. InputStreams are
+     * read in and updated directly via a byte buffer, and byte arrays are used as they are: the
+     * password always arrives as bytes from {@link #encodeStrict}. Any other object is a part taken
+     * off the wire or a hex digest, and is hashed as the bytes the client sent (see
+     * {@link #wireBytes}).
      */
     private String digest(Object... parts) throws NoSuchAlgorithmException, IOException {
         MessageDigest md = MessageDigest.getInstance("MD5");
@@ -407,7 +467,7 @@ public class DigestAuthenticator extends Authenticator {
             } else if (parts[i] instanceof byte[]) {
                 md.update((byte[]) parts[i]);
             } else {
-                md.update(String.valueOf(parts[i]).getBytes(StandardCharsets.ISO_8859_1));
+                md.update(wireBytes(String.valueOf(parts[i])));
             }
 
             if (i < parts.length - 1) {
@@ -416,6 +476,56 @@ public class DigestAuthenticator extends Authenticator {
         }
 
         return TypeUtil.toString(md.digest(), 16);
+    }
+
+    /**
+     * Encodes a string in the given charset, or returns null when any character cannot be encoded.
+     * Never substitutes: String.getBytes would turn each unmappable character into '?', so a
+     * password made of such characters would be matched by a row of question marks.
+     */
+    private static byte[] encodeStrict(String value, Charset charset) {
+        CharsetEncoder encoder = charset.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            ByteBuffer buffer = encoder.encode(CharBuffer.wrap(value));
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            return bytes;
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Reads a string taken off the wire as strict UTF-8, or returns null when its bytes are not
+     * valid UTF-8 or it holds a char that cannot have come from a header.
+     */
+    private static String utf8Reading(String wireValue) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(wireBytes(wireValue)))
+                .toString();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the bytes the client sent for a string taken off the wire. Jetty turns each header
+     * byte into one char of the same value, so the ISO-8859-1 encoding of that string is exactly
+     * what the client hashed. A char above 0xFF cannot have come from a header, and is refused
+     * rather than hashed as a substitute.
+     */
+    private static byte[] wireBytes(String value) throws IOException {
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) > 0xFF) {
+                throw new IOException("A request part holds the character U+" + String.format("%04X", (int) value.charAt(i)) + ", which cannot come from an HTTP header.");
+            }
+        }
+        return value.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private DigestHttpAuthProperties getReplacedProperties(RequestInfo request) {

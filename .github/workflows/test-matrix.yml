@@ -9,9 +9,9 @@ name: Test matrix (JDK 17/21/25)
 
 on:
   push:
-    branches: [feature/26.9.x, feature/26.9.x-clean, bridgelink_development]
+    branches: [main, 'release/**', feature/26.9.x-clean, bridgelink_development]
   pull_request:
-    branches: [feature/26.9.x, feature/26.9.x-clean, bridgelink_development]
+    branches: [main, 'release/**', feature/26.9.x-clean, bridgelink_development]
   schedule:
     # Nightly JDK 25 leg (IRT-1932). The 25 leg is known-red until mockito/byte-buddy
     # are bumped (pinned 5.1.1/1.14.13), so it tracks the signal without gating PRs.
@@ -23,9 +23,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
+# Read-only token: nothing here writes to the repo, and the repo default is write.
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -47,7 +51,7 @@ jobs:
 
       - name: Build Bridgelink - unsigned
         working-directory: server
-        run: ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true -Dskip.javadocs=true
+        run: ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true -Dskip.javadocs=true
 
       # A shard's aggregate coverage report only covers the modules that shard ran
       # (others show 0%); the nightly reports-jdk25-all artifact is the full-suite one.

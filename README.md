@@ -11,7 +11,7 @@ BridgeLink® is the open source integration platform for healthcare, connecting 
 - Version History, integrated Git version control so you never lose track of a channel change
 - Message statistics and live channel monitoring dashboards
 
-BridgeLink 26.x requires Java 17 or later.
+BridgeLink 26.x runs on Java 17 to 21, and needs Java 21 with the built-in Derby database.
 
 Like an interpreter who translates foreign languages into the one you understand, BridgeLink translates message standards into the one your system understands. Whenever a "foreign" system sends you a message, BridgeLink's integration capabilities expedite the following:
 
@@ -87,9 +87,9 @@ By default BridgeLink creates a self-signed certificate for its web server, so b
 
 ## Java Requirements
 
-BridgeLink 26.x requires Java 17 or later. Because of Oracle's Java licensing changes, we recommend a free OpenJDK distribution such as Eclipse Temurin, Azul Zulu, or Amazon Corretto.
+BridgeLink 26.x runs on Java 17 to 21, and needs Java 21 with the built-in Derby database, the default; with an external database Java 17 is fine. If Java 21 is installed but the service starts on an older Java, run the installer again on Linux or macOS, which points the service at Java 21, or set `INSTALL4J_JAVA_HOME_OVERRIDE` to its folder in the service's environment; on Windows, remove Java versions older than 21. Because of Oracle's Java licensing changes, we recommend a free OpenJDK distribution such as Eclipse Temurin, Azul Zulu, or Amazon Corretto.
 
-The Java module options needed on modern JVMs are applied automatically by the bundled launch scripts and service. If you run the server with your own Java command string, include the options from `docs/mcservice-java9+.vmoptions`.
+The Java module options BridgeLink needs are applied automatically by the bundled launchers: the service reads `blservice.vmoptions` and the `blserver` console launcher reads `blserver.vmoptions`. If you run the server with your own Java command string, include the options from `docs/mcservice-java9+.vmoptions`, a reference copy of the module options that the launchers do not read.
 
 ## Plugins, Support, and Training
 

@@ -28,7 +28,7 @@ fi
 
 if [[ ! -d "${CLIENT_DIR}/classes" ]]; then
     echo "error: ${CLIENT_DIR}/classes not found. Build the client first:" >&2
-    echo "  cd server && ant -f mirth-build.xml -DdisableSigning=true -Dskip.build.tests=true" >&2
+    echo "  cd server && ant -f mirth-build.xml -Dskip.signing=true -Dskip.build.tests=true" >&2
     exit 65
 fi
 

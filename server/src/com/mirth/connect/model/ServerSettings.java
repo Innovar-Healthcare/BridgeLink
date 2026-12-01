@@ -33,6 +33,7 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
     public static final Color DEFAULT_COLOR = new Color(0x9EB1C9);
     public static final String DEFAULT_LOGIN_NOTIFICATION_ENABLED_VALUE = "0";
     public static final String DEFAULT_LOGIN_NOTIFICATION_MESSAGE_VALUE = "";
+    public static final String DEFAULT_SMTP_CHECK_SERVER_IDENTITY_VALUE = "0";
     public static final String DEFAULT_ADMINISTRATOR_AUTO_LOGOUT_INTERVAL_ENABLED_VALUE =  "0";
     public static final Integer DEFAULT_ADMINISTRATOR_AUTO_LOGOUT_INTERVAL_FIELD_VALUE =  5;
 
@@ -46,6 +47,7 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
     private static final String SMTP_TIMEOUT = "smtp.timeout";
     private static final String SMTP_FROM = "smtp.from";
     private static final String SMTP_SECURE = "smtp.secure";
+    public static final String SMTP_CHECK_SERVER_IDENTITY = "smtp.checkserveridentity";
     private static final String SMTP_AUTH = "smtp.auth";
     private static final String SMTP_USERNAME = "smtp.username";
     private static final String SMTP_PASSWORD = "smtp.password";
@@ -83,6 +85,7 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
     private String smtpTimeout;
     private String smtpFrom;
     private String smtpSecure;
+    private Boolean smtpCheckServerIdentity;
     private Boolean smtpAuth;
     private String smtpUsername;
     private String smtpPassword;
@@ -147,6 +150,9 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
         if (getSmtpSecure() != null) {
             properties.put(SMTP_SECURE, getSmtpSecure());
         }
+        if (getSmtpCheckServerIdentity() != null) {
+            properties.put(SMTP_CHECK_SERVER_IDENTITY, BooleanUtils.toIntegerObject(getSmtpCheckServerIdentity()).toString());
+        }
         if (getSmtpAuth() != null) {
             properties.put(SMTP_AUTH, BooleanUtils.toIntegerObject(getSmtpAuth()).toString());
         }
@@ -202,6 +208,7 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
         setSmtpTimeout(properties.getProperty(SMTP_TIMEOUT));
         setSmtpFrom(properties.getProperty(SMTP_FROM));
         setSmtpSecure(properties.getProperty(SMTP_SECURE));
+        setSmtpCheckServerIdentity(intToBooleanObject(properties.getProperty(SMTP_CHECK_SERVER_IDENTITY, DEFAULT_SMTP_CHECK_SERVER_IDENTITY_VALUE)));
         setSmtpAuth(intToBooleanObject(properties.getProperty(SMTP_AUTH)));
         setSmtpUsername(properties.getProperty(SMTP_USERNAME));
         setSmtpPassword(properties.getProperty(SMTP_PASSWORD));
@@ -312,6 +319,14 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
 
     public void setSmtpSecure(String smtpSecure) {
         this.smtpSecure = smtpSecure;
+    }
+
+    public Boolean getSmtpCheckServerIdentity() {
+        return smtpCheckServerIdentity;
+    }
+
+    public void setSmtpCheckServerIdentity(Boolean smtpCheckServerIdentity) {
+        this.smtpCheckServerIdentity = smtpCheckServerIdentity;
     }
 
     public Boolean getSmtpAuth() {
@@ -441,6 +456,7 @@ public class ServerSettings extends AbstractSettings implements Serializable, Au
         purgedProperties.put("defaultAdministratorBackgroundColor", defaultAdministratorBackgroundColor);
         purgedProperties.put("smtpTimeout", PurgeUtil.getNumericValue(smtpTimeout));
         purgedProperties.put("smtpSecure", smtpSecure);
+        purgedProperties.put("smtpCheckServerIdentity", smtpCheckServerIdentity);
         purgedProperties.put("smtpAuth", smtpAuth);
         return purgedProperties;
     }

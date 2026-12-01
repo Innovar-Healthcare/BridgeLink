@@ -26,20 +26,19 @@ asserts this automatically, and is proven able to fail (see that test's javadoc 
 
 ## Scanner containment
 
-The `cve-scan.yml` workflow sets `SCAN_DIR` to `server/setup` and scans only that
-assembled tree with Trivy and OWASP Dependency-Check. This fixture is outside both
-scanners' reach by placement alone: `server/test/fixtures/` is not `server/lib` or
+The `cve-scan.yml` and `cve-daily.yml` workflows scan the assembled `server/setup` tree
+(and the shipped media) with Trivy; `cve-scan.yml` sets `SCAN_DIR` to `server/setup`. This
+fixture is outside the scanner's reach by placement alone: `server/test/fixtures/` is not `server/lib` or
 `server/testlib` (the two directories the ant `testclasspath` fileset covers), and
 `server/build.xml`'s `test-compile` target copies only `**/*.xml` and `**/*.json` out of
 the test tree into `test_classes` -- the jar itself reaches neither `test_classes`, nor
 the packaged tests jar, nor `server/setup`.
 
-A path-scoped OWASP Dependency-Check suppression is added anyway in
-`config/dependency-check-suppression.xml`, as defense in depth in case `SCAN_DIR` ever
-widens. No CVE id is added to `.trivyignore` for this fixture: that file suppresses by
-CVE id globally, and doing so would also mask a genuine regression if a vulnerable Rhino
-ever returned to `server/lib`. `.trivyignore` instead carries a dated explanatory comment
-recording why no id was added there.
+No note in `config/cve-notes.json` covers this fixture. A note has no path scope, so one
+written for the Rhino finding would also annotate the real rhino 1.7.13 jars shipped in the
+26.3.1 media, where the finding is genuine. The former suppression files, one of which was a
+path-scoped OWASP entry for this fixture, were retired in IRT-2750 when reviewed notes
+replaced them; placement outside every scan directory is the whole containment.
 
 ## Provenance
 
